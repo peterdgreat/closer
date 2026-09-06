@@ -22,6 +22,9 @@ export const RELATIONSHIP_OPTIONS: { value: InviteRelationship; label: string }[
 ];
 
 export type Database = {
+  __InternalSupabase: {
+    PostgrestVersion: "12";
+  };
   public: {
     Tables: {
       profiles: {
@@ -30,16 +33,19 @@ export type Database = {
           display_name: string;
           created_at: string;
           updated_at: string;
+          avatar_object_key: string | null;
         };
         Insert: {
           id: string;
           display_name?: string;
           created_at?: string;
           updated_at?: string;
+          avatar_object_key?: string | null;
         };
         Update: {
           display_name?: string;
           updated_at?: string;
+          avatar_object_key?: string | null;
         };
         Relationships: [];
       };
@@ -141,6 +147,8 @@ export type Database = {
           caption: string | null;
           occurred_at: string;
           created_at: string;
+          updated_at: string;
+          deleted_at: string | null;
         };
         Insert: {
           id?: string;
@@ -149,9 +157,15 @@ export type Database = {
           creator_id: string;
           caption?: string | null;
           occurred_at?: string;
+          created_at?: string;
+          updated_at?: string;
+          deleted_at?: string | null;
         };
         Update: {
           caption?: string | null;
+          occurred_at?: string;
+          updated_at?: string;
+          deleted_at?: string | null;
         };
         Relationships: [];
       };
@@ -235,6 +249,18 @@ export type Database = {
       is_family_parent: {
         Args: { p_family_id: string };
         Returns: boolean;
+      };
+      is_moment_creator: {
+        Args: { p_moment_id: string };
+        Returns: boolean;
+      };
+      can_edit_moment: {
+        Args: { p_moment_id: string };
+        Returns: boolean;
+      };
+      moment_family_id: {
+        Args: { p_moment_id: string };
+        Returns: string;
       };
       preview_invite: {
         Args: { p_token: string };

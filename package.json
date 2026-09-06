@@ -15,7 +15,7 @@
   "dependencies": {
     "@aws-sdk/client-s3": "^3.758.0",
     "@aws-sdk/s3-request-presigner": "^3.758.0",
-    "@supabase/ssr": "^0.6.1",
+    "@supabase/ssr": "^0.12.5",
     "@supabase/supabase-js": "^2.49.4",
     "caniuse-lite": "^1.0.30001810",
     "next": "^15.2.4",

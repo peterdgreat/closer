@@ -11,8 +11,14 @@ const PAGE_SIZE = 8;
 export type TimelineMoment = {
   id: string;
   family_id: string;
+  child_id: string;
+  child_name: string;
+  child_date_of_birth: string;
   caption: string | null;
   created_at: string;
+  occurred_at: string;
+  updated_at: string | null;
+  creator_id: string;
   creator_name: string;
   media: { id: string; object_key: string; kind: MediaKind; mime_type: string }[];
   reactions: { user_id: string; emoji: ReactionEmoji }[];
@@ -27,12 +33,19 @@ export type TimelineMoment = {
 
 export function Timeline({
   familyId,
+  childDateOfBirth,
+  childName,
   isParent,
   currentUserId,
+  onMomentChanged,
 }: {
   familyId: string;
+  childId: string;
+  childDateOfBirth: string;
+  childName: string;
   isParent: boolean;
   currentUserId: string;
+  onMomentChanged?: () => void;
 }) {
   const [moments, setMoments] = useState<TimelineMoment[]>([]);
   const [urls, setUrls] = useState<Record<string, string>>({});
@@ -49,13 +62,14 @@ export function Timeline({
 
     let query = supabase
       .from("moments")
-      .select("id, family_id, caption, created_at, creator_id")
+      .select("id, family_id, child_id, caption, created_at, occurred_at, updated_at, creator_id")
       .eq("family_id", familyId)
-      .order("created_at", { ascending: false })
+      .is("deleted_at", null)
+      .order("occurred_at", { ascending: false })
       .limit(PAGE_SIZE);
 
     if (cursor) {
-      query = query.lt("created_at", cursor);
+      query = query.lt("occurred_at", cursor);
     }
 
     const { data: rows, error: momentsError } = await query;
@@ -95,8 +109,14 @@ export function Timeline({
     const nextMoments: TimelineMoment[] = page.map((row) => ({
       id: row.id,
       family_id: row.family_id,
+      child_id: row.child_id,
+      child_name: childName,
+      child_date_of_birth: childDateOfBirth,
       caption: row.caption,
       created_at: row.created_at,
+      occurred_at: row.occurred_at,
+      updated_at: row.updated_at ?? null,
+      creator_id: row.creator_id,
       creator_name: nameById.get(row.creator_id) || "Family",
       media: (media ?? [])
         .filter((item) => item.moment_id === row.id)
@@ -129,15 +149,33 @@ export function Timeline({
     }
 
     setMoments((current) => [...current, ...nextMoments]);
-    setCursor(page[page.length - 1].created_at);
+    setCursor(page[page.length - 1].occurred_at);
     setLoading(false);
-  }, [cursor, familyId, hasMore, loading]);
+  }, [cursor, familyId, hasMore, loading, childDateOfBirth, childName]);
 
   useEffect(() => {
     void loadPage();
     // Initial load only; further pages are requested explicitly.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  function handleMomentUpdated(updated: TimelineMoment) {
+    setMoments((current) =>
+      current
+        .map((m) => (m.id === updated.id ? updated : m))
+        .sort((a, b) => (a.occurred_at < b.occurred_at ? 1 : -1)),
+    );
+    void onMomentChanged?.();
+  }
+
+  function handleMomentDeleted(momentId: string) {
+    setMoments((current) => current.filter((m) => m.id !== momentId));
+    void onMomentChanged?.();
+  }
+
+  function handleNewMediaUrls(newUrls: Record<string, string>) {
+    setUrls((current) => ({ ...current, ...newUrls }));
+  }
 
   if (moments.length === 0 && !loading) {
     return (
@@ -156,6 +194,10 @@ export function Timeline({
           urls={urls}
           isParent={isParent}
           currentUserId={currentUserId}
+          canEdit={isParent || moment.creator_id === currentUserId}
+          onUpdated={handleMomentUpdated}
+          onDeleted={handleMomentDeleted}
+          onNewUrls={handleNewMediaUrls}
         />
       ))}
       {error ? (

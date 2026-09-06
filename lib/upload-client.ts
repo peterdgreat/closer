@@ -55,9 +55,33 @@ export async function uploadFilesToR2(params: {
   }));
 }
 
-export async function fetchViewUrls(familyId: string, objectKeys: string[]): Promise<Record<string, string>> {
+export async function uploadSingleFileToR2(params: {
+  uploadUrl: string;
+  file: File;
+}): Promise<void> {
+  const put = await fetch(params.uploadUrl, {
+    method: "PUT",
+    headers: { "Content-Type": params.file.type },
+    body: params.file,
+  });
+  if (!put.ok) {
+    throw new Error("Upload failed. Please try again.");
+  }
+}
+
+export async function fetchViewUrls(
+  familyIdOrOptions:
+    | string
+    | { familyId?: string; userId?: string },
+  objectKeys: string[],
+): Promise<Record<string, string>> {
   const unique = [...new Set(objectKeys)];
   if (unique.length === 0) return {};
+
+  const options =
+    typeof familyIdOrOptions === "string"
+      ? { familyId: familyIdOrOptions }
+      : familyIdOrOptions;
 
   const urls: Record<string, string> = {};
   for (let index = 0; index < unique.length; index += 40) {
@@ -65,7 +89,10 @@ export async function fetchViewUrls(familyId: string, objectKeys: string[]): Pro
     const response = await fetch("/api/media/view-urls", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ familyId, objectKeys: chunk }),
+      body: JSON.stringify({
+        familyId: options.familyId,
+        objectKeys: chunk,
+      }),
     });
     const payload = (await response.json()) as { urls?: Record<string, string>; error?: string };
     if (!response.ok || !payload.urls) {

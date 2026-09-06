@@ -22,12 +22,13 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       {family ? (
         <nav
           className="fixed bottom-0 left-0 right-0 border-t border-cream-200 bg-cream-50/95 backdrop-blur"
-          aria-label="Main"
+          aria-label="Main navigation"
         >
           <div className="mx-auto flex max-w-lg">
             <NavItem href="/home" label="Home" />
             {family.isParent ? <NavItem href="/moments/new" label="Add" /> : null}
             <NavItem href="/family" label="Family" />
+            <NavItem href="/profile" label="Profile" />
           </div>
         </nav>
       ) : null}

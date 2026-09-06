@@ -9,7 +9,7 @@ export const MAX_VIDEOS_PER_MOMENT = 1;
 export const SIGNED_UPLOAD_TTL_SECONDS = 10 * 60;
 export const SIGNED_VIEW_TTL_SECONDS = 10 * 60;
 
-export type UploadKind = "moment_image" | "moment_video" | "child_avatar";
+export type UploadKind = "moment_image" | "moment_video" | "child_avatar" | "user_avatar";
 
 export function extensionForMime(mime: string): string | null {
   switch (mime) {
@@ -31,15 +31,16 @@ export function extensionForMime(mime: string): string | null {
 }
 
 export function validateUpload(kind: UploadKind, mimeType: string, size: number): string | null {
-  if (kind === "moment_image" || kind === "child_avatar") {
+  if (kind === "moment_image" || kind === "child_avatar" || kind === "user_avatar") {
     if (!IMAGE_MIME_TYPES.includes(mimeType as (typeof IMAGE_MIME_TYPES)[number])) {
       return "Photos must be JPEG, PNG, or WebP.";
     }
-    const limit = kind === "child_avatar" ? MAX_AVATAR_BYTES : MAX_IMAGE_BYTES;
+    const limit =
+      kind === "moment_image" ? MAX_IMAGE_BYTES : MAX_AVATAR_BYTES;
     if (size <= 0 || size > limit) {
-      return kind === "child_avatar"
-        ? "Profile photos must be 5 MB or smaller."
-        : "Photos must be 15 MB or smaller.";
+      return kind === "moment_image"
+        ? "Photos must be 15 MB or smaller."
+        : "Profile photos must be 5 MB or smaller.";
     }
     return null;
   }

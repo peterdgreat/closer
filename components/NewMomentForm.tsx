@@ -11,14 +11,36 @@ import {
   VIDEO_MIME_TYPES,
   validateUpload,
 } from "@/lib/media";
+import {
+  OccurredPreset,
+  occurredAtValidationMessage,
+  presetDate,
+  validateOccurredAt,
+} from "@/lib/age";
 
-export function NewMomentForm({ familyId, childId }: { familyId: string; childId: string }) {
+type OccurredState =
+  | { preset: Exclude<OccurredPreset, "custom">; customDate?: never; customTime?: never }
+  | { preset: "custom"; customDate: string; customTime: string };
+
+export function NewMomentForm({
+  familyId,
+  childId,
+  childDateOfBirth,
+  childName,
+}: {
+  familyId: string;
+  childId: string;
+  childDateOfBirth: string;
+  childName: string;
+}) {
   const router = useRouter();
   const [caption, setCaption] = useState("");
   const [photos, setPhotos] = useState<File[]>([]);
   const [video, setVideo] = useState<File | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
+
+  const [occurred, setOccurred] = useState<OccurredState>({ preset: "today" });
 
   const photoAccept = IMAGE_MIME_TYPES.join(",");
   const videoAccept = VIDEO_MIME_TYPES.join(",");
@@ -27,9 +49,34 @@ export function NewMomentForm({ familyId, childId }: { familyId: string; childId
     [],
   );
 
+  function resolveOccurredAt(): Date {
+    if (occurred.preset === "today") return presetDate("today");
+    if (occurred.preset === "yesterday") return presetDate("yesterday");
+    const d = new Date(occurred.customDate + "T" + occurred.customTime);
+    if (Number.isNaN(d.getTime())) return presetDate("today");
+    return d;
+  }
+
+  function toLocalDateInputValue(date: Date): string {
+    const y = date.getFullYear();
+    const m = String(date.getMonth() + 1).padStart(2, "0");
+    const d = String(date.getDate()).padStart(2, "0");
+    return `${y}-${m}-${d}`;
+  }
+
+  function toLocalTimeInputValue(date: Date): string {
+    const h = String(date.getHours()).padStart(2, "0");
+    const m = String(date.getMinutes()).padStart(2, "0");
+    return `${h}:${m}`;
+  }
+
+  const [dateError, setDateError] = useState<string | null>(null);
+  const defaultNow = new Date();
+
   async function onSubmit(event: FormEvent) {
     event.preventDefault();
     setError(null);
+    setDateError(null);
 
     if (photos.length === 0 && !video) {
       setError("Add at least one photo or a video.");
@@ -49,6 +96,16 @@ export function NewMomentForm({ familyId, childId }: { familyId: string; childId
         setError(problem);
         return;
       }
+    }
+
+    const occurredAt = resolveOccurredAt();
+    const validation = validateOccurredAt({
+      occurredAt,
+      childDateOfBirth,
+    });
+    if (!validation.ok) {
+      setDateError(occurredAtValidationMessage(validation, childName));
+      return;
     }
 
     setPending(true);
@@ -76,6 +133,7 @@ export function NewMomentForm({ familyId, childId }: { familyId: string; childId
           child_id: childId,
           creator_id: user.id,
           caption: caption.trim() || null,
+          occurred_at: occurredAt.toISOString(),
         })
         .select("id")
         .single();
@@ -104,6 +162,91 @@ export function NewMomentForm({ familyId, childId }: { familyId: string; childId
 
   return (
     <form onSubmit={onSubmit} className="mt-8 space-y-5">
+      <fieldset className="space-y-3">
+        <legend className="label">When did this happen?</legend>
+        <div
+          className="grid grid-cols-3 gap-2"
+          role="radiogroup"
+          aria-label="When the memory happened"
+        >
+          {(
+            [
+              { preset: "today" as const, label: "Today" },
+              { preset: "yesterday" as const, label: "Yesterday" },
+              { preset: "custom" as const, label: "Choose date" },
+            ]
+          ).map((option) => {
+            const selected = occurred.preset === option.preset;
+            return (
+              <button
+                key={option.preset}
+                type="button"
+                role="radio"
+                aria-checked={selected}
+                onClick={() => {
+                  if (option.preset === "custom") {
+                    const today = new Date();
+                    setOccurred({
+                      preset: "custom",
+                      customDate: toLocalDateInputValue(today),
+                      customTime: toLocalTimeInputValue(today),
+                    });
+                  } else {
+                    setOccurred({ preset: option.preset });
+                  }
+                }}
+                className={`min-h-tap rounded-2xl px-3 py-3 text-base font-semibold ${
+                  selected
+                    ? "bg-forest-700 text-white ring-2 ring-forest-700"
+                    : "bg-white text-ink-900 ring-1 ring-cream-200"
+                }`}
+              >
+                {option.label}
+              </button>
+            );
+          })}
+        </div>
+        {occurred.preset === "custom" ? (
+          <div className="grid grid-cols-2 gap-2">
+            <div>
+              <label htmlFor="occurred-date" className="sr-only">
+                Date
+              </label>
+              <input
+                id="occurred-date"
+                type="date"
+                className="field"
+                value={occurred.customDate}
+                max={toLocalDateInputValue(defaultNow)}
+                min="2000-01-01"
+                onChange={(e) =>
+                  setOccurred({ ...occurred, customDate: e.target.value })
+                }
+              />
+            </div>
+            <div>
+              <label htmlFor="occurred-time" className="sr-only">
+                Time
+              </label>
+              <input
+                id="occurred-time"
+                type="time"
+                className="field"
+                value={occurred.customTime}
+                onChange={(e) =>
+                  setOccurred({ ...occurred, customTime: e.target.value })
+                }
+              />
+            </div>
+          </div>
+        ) : null}
+        {dateError ? (
+          <p className="text-base text-clay-600" role="alert">
+            {dateError}
+          </p>
+        ) : null}
+      </fieldset>
+
       <div>
         <label htmlFor="photos" className="label">
           Photos

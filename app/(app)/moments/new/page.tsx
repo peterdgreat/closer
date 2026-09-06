@@ -14,7 +14,12 @@ export default async function NewMomentPage() {
       <p className="mt-2 text-lg text-ink-700">
         Share photos or a short video with {family.child.name}&apos;s family.
       </p>
-      <NewMomentForm familyId={family.familyId} childId={family.child.id} />
+      <NewMomentForm
+        familyId={family.familyId}
+        childId={family.child.id}
+        childDateOfBirth={family.child.date_of_birth}
+        childName={family.child.name}
+      />
     </main>
   );
 }
