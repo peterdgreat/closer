@@ -74,7 +74,12 @@ npm run lint
 npm run typecheck
 npm test
 npm run build
+npm run seed:memory-lane
 ```
+
+`npm run seed:memory-lane` is a development-only helper. It uses the first family and child in Supabase, removes prior `[Seed]` memories, creates historical moments across the child's available age, and uploads generated SVG test photos to the private R2 bucket. Add `SUPABASE_SERVICE_ROLE_KEY` to `.env.dev` before running it. Never expose that key in browser code or commit it.
+
+Closer is installable as a PWA. The service worker caches only static shell resources, icons, and the manifest; it does not cache authenticated API responses, Supabase sessions, signed R2 URLs, photos, or videos. Production brand assets live under `public/icons` and `public/brand`.
 
 ## Security notes
 

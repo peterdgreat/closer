@@ -3,6 +3,7 @@ import { createClient } from "@/lib/supabase/server";
 import { MAX_AVATAR_BYTES, UploadKind, validateUpload } from "@/lib/media";
 import { buildObjectKey, signUploadUrl } from "@/lib/r2";
 import { deleteR2Objects } from "@/lib/r2-cleanup";
+import { parseJson } from "@/lib/http";
 
 export const runtime = "nodejs";
 
@@ -31,13 +32,8 @@ export async function PATCH(request: Request) {
   } = await supabase.auth.getUser();
   if (!user) return Response.json({ error: "Sign in required" }, { status: 401 });
 
-  const parsed = patchSchema.safeParse(await request.json());
-  if (!parsed.success) {
-    return Response.json(
-      { error: "Invalid profile update", issues: parsed.error.flatten() },
-      { status: 400 },
-    );
-  }
+  const parsed = await parseJson(request, patchSchema);
+  if ("response" in parsed) return parsed.response;
 
   const { displayName, avatar } = parsed.data;
 

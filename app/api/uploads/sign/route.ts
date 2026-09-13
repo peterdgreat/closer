@@ -2,6 +2,7 @@ import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { buildObjectKey, signUploadUrl } from "@/lib/r2";
 import { MAX_IMAGES_PER_MOMENT, MAX_VIDEOS_PER_MOMENT, UploadKind, validateUpload } from "@/lib/media";
+import { parseJson } from "@/lib/http";
 
 export const runtime = "nodejs";
 
@@ -26,10 +27,8 @@ export async function POST(request: Request) {
     return Response.json({ error: "Sign in required" }, { status: 401 });
   }
 
-  const parsed = bodySchema.safeParse(await request.json());
-  if (!parsed.success) {
-    return Response.json({ error: "Invalid upload request" }, { status: 400 });
-  }
+  const parsed = await parseJson(request, bodySchema);
+  if ("response" in parsed) return parsed.response;
 
   const { familyId, userId, files } = parsed.data;
 

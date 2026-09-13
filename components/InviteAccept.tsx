@@ -21,17 +21,20 @@ export function InviteAccept({ token, childName }: { token: string; childName: s
   async function join() {
     setPending(true);
     setError(null);
-    const supabase = createClient();
-    const { error: acceptError } = await supabase.rpc("accept_invite", { p_token: token });
-    if (acceptError) {
+    try {
+      const supabase = createClient();
+      const { error: acceptError } = await supabase.rpc("accept_invite", { p_token: token });
+      if (acceptError) throw acceptError;
+      showToast("Joined family successfully!");
+      router.replace("/home");
+      router.refresh();
+    } catch (acceptError) {
+      const message = acceptError instanceof Error ? acceptError.message : "Could not join family";
+      setError(message);
+      showToast(message, "error");
+    } finally {
       setPending(false);
-      setError(acceptError.message);
-      showToast(acceptError.message, "error");
-      return;
     }
-    showToast("Joined family successfully!");
-    router.replace("/home");
-    router.refresh();
   }
 
   if (signedIn === false) {

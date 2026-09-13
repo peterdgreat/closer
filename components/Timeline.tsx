@@ -8,13 +8,15 @@ import { MomentCard } from "@/components/MomentCard";
 import type { MediaKind, ReactionEmoji } from "@/lib/database.types";
 import { fetchViewUrls } from "@/lib/upload-client";
 import { createClient } from "@/lib/supabase/client";
-import { Camera, AlertCircle } from "lucide-react";
+import { ArrowUp, Camera, AlertCircle } from "lucide-react";
 import { groupMemoryLane } from "@/lib/memory-lane";
 import { cn } from "@/lib/utils";
+import { fetchApi } from "@/lib/api-client";
 
 const PAGE_SIZE = 8;
 
 type MemoryPeriod = { key: string; year: number; month: number; count: number };
+type MomentCursor = { occurredAt: string; id: string };
 
 function periodKey(dateLike: string): string {
   const date = new Date(dateLike);
@@ -76,19 +78,51 @@ export function Timeline({
   const searchParams = useSearchParams();
   const [moments, setMoments] = useState<TimelineMoment[]>([]);
   const [urls, setUrls] = useState<Record<string, string>>({});
-  const [cursor, setCursor] = useState<string | null>(null);
+  const [cursor, setCursor] = useState<MomentCursor | null>(null);
   const [hasMore, setHasMore] = useState(true);
   const [loading, setLoading] = useState(false);
+  const [showContinuationLoading, setShowContinuationLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [periods, setPeriods] = useState<MemoryPeriod[]>([]);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [selectedPeriod, setSelectedPeriod] = useState<string | null>(null);
   const [pendingJump, setPendingJump] = useState<string | null>(null);
+  const [showScrollTop, setShowScrollTop] = useState(false);
   const initialLoadStarted = useRef(false);
   const periodObserver = useRef<IntersectionObserver | null>(null);
+  const olderMemorySentinel = useRef<HTMLDivElement | null>(null);
+  const loadingRef = useRef(false);
+
+  useEffect(() => {
+    const updateScrollTopVisibility = () => {
+      setShowScrollTop(window.scrollY > window.innerHeight);
+    };
+    updateScrollTopVisibility();
+    window.addEventListener("scroll", updateScrollTopVisibility, { passive: true });
+    window.addEventListener("resize", updateScrollTopVisibility, { passive: true });
+    return () => {
+      window.removeEventListener("scroll", updateScrollTopVisibility);
+      window.removeEventListener("resize", updateScrollTopVisibility);
+    };
+  }, []);
+
+  function scrollToTop() {
+    const prefersReducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    window.scrollTo({ top: 0, behavior: prefersReducedMotion ? "auto" : "smooth" });
+  }
+
+  useEffect(() => {
+    if (!loading || moments.length === 0) {
+      setShowContinuationLoading(false);
+      return;
+    }
+    const timer = window.setTimeout(() => setShowContinuationLoading(true), 180);
+    return () => window.clearTimeout(timer);
+  }, [loading, moments.length]);
 
   const loadPage = useCallback(async (period?: MemoryPeriod) => {
-    if (loading || (!period && !hasMore)) return;
+    if (loadingRef.current || (!period && !hasMore)) return;
+    loadingRef.current = true;
     setLoading(true);
     setError(null);
     const supabase = createClient();
@@ -100,6 +134,7 @@ export function Timeline({
       .eq("child_id", childId)
       .is("deleted_at", null)
       .order("occurred_at", { ascending: false })
+      .order("id", { ascending: false })
       .limit(PAGE_SIZE);
 
     if (period) {
@@ -107,20 +142,24 @@ export function Timeline({
       const endDate = new Date(Date.UTC(period.year, period.month, 1));
       query = query.gte("occurred_at", start).lt("occurred_at", endDate.toISOString());
     } else if (cursor) {
-      query = query.lt("occurred_at", cursor);
+      query = query.or(
+        `occurred_at.lt.${cursor.occurredAt},and(occurred_at.eq.${cursor.occurredAt},id.lt.${cursor.id})`,
+      );
     }
 
     const { data: rows, error: momentsError } = await query;
     if (momentsError) {
       setError(momentsError.message);
       setLoading(false);
+      loadingRef.current = false;
       return;
     }
 
     const page = rows ?? [];
-    if (page.length < PAGE_SIZE) setHasMore(false);
+    if (!period && page.length < PAGE_SIZE) setHasMore(false);
     if (page.length === 0) {
       setLoading(false);
+      loadingRef.current = false;
       return;
     }
 
@@ -193,9 +232,13 @@ export function Timeline({
         a.occurred_at < b.occurred_at ? 1 : -1,
       );
     });
-    if (!period) setCursor(page[page.length - 1].occurred_at);
+    if (!period) {
+      const last = page[page.length - 1];
+      setCursor({ occurredAt: last.occurred_at, id: last.id });
+    }
     setLoading(false);
-  }, [cursor, familyId, childId, hasMore, loading, childDateOfBirth, childName]);
+    loadingRef.current = false;
+  }, [cursor, familyId, childId, hasMore, childDateOfBirth, childName]);
 
   useEffect(() => {
     if (initialLoadStarted.current) return;
@@ -206,11 +249,7 @@ export function Timeline({
 
   useEffect(() => {
     const params = new URLSearchParams({ familyId, childId });
-    void fetch(`/api/moments/periods?${params.toString()}`)
-      .then(async (response) => {
-        if (!response.ok) throw new Error("Could not load date navigation");
-        return (await response.json()) as { periods: MemoryPeriod[] };
-      })
+    void fetchApi<{ periods: MemoryPeriod[] }>(`/api/moments/periods?${params.toString()}`, {}, "Could not load date navigation")
       .then(({ periods: available }) => {
         setPeriods(available);
         const requestedYear = Number(searchParams.get("year"));
@@ -223,8 +262,21 @@ export function Timeline({
           setSelectedPeriod(available[0].key);
         }
       })
-      .catch(() => setPeriods([]));
+      .catch((periodError) => setError(periodError instanceof Error ? periodError.message : "Could not load date navigation"));
   }, [familyId, childId, searchParams]);
+
+  useEffect(() => {
+    const sentinel = olderMemorySentinel.current;
+    if (!sentinel || !hasMore) return;
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (entry?.isIntersecting) void loadPage();
+      },
+      { rootMargin: "900px 0px", threshold: 0 },
+    );
+    observer.observe(sentinel);
+    return () => observer.disconnect();
+  }, [hasMore, loadPage]);
 
   function handleMomentUpdated(updated: TimelineMoment) {
     setMoments((current) =>
@@ -334,6 +386,11 @@ export function Timeline({
 
   return (
     <section className="mt-4 px-5 pb-12" aria-live="polite">
+      {loading && moments.length === 0 ? (
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3" aria-label="Loading memories">
+          {[1, 2, 3, 4, 5, 6].map((i) => <Skeleton key={i} className="aspect-square rounded-2xl" />)}
+        </div>
+      ) : null}
       <div className="relative space-y-12 pl-5 before:absolute before:bottom-2 before:left-1 before:top-2 before:w-px before:bg-cream-300/80 sm:pl-8 sm:before:left-2">
         {chapters.map((chapter, chapterIndex) => (
           <section
@@ -419,28 +476,30 @@ export function Timeline({
               "grid gap-3 pl-5 sm:pl-7 lg:grid-cols-3",
               chapter.moments.length === 1 ? "grid-cols-1" : "grid-cols-2",
             )}>
-              {chapter.moments.map((moment, index) => (
-                <MomentCard
-                  key={moment.id}
-                  moment={moment}
-                  featured={chapter.moments.length >= 3 && index === 0}
-                  className={chapter.moments.length >= 3 && index === 0 ? "col-span-2 lg:col-span-2 lg:row-span-2" : undefined}
-                  urls={urls}
-                  isParent={isParent}
-                  currentUserId={currentUserId}
-                  canEdit={isParent || moment.creator_id === currentUserId}
-                  onUpdated={handleMomentUpdated}
-                  onDeleted={handleMomentDeleted}
-                  onNewUrls={handleNewMediaUrls}
-                />
-              ))}
+              {chapter.moments.flatMap((moment, momentIndex) =>
+                moment.media.map((media) => (
+                  <MomentCard
+                    key={`${moment.id}-${media.id}`}
+                    moment={moment}
+                    featured={chapter.moments.length >= 3 && momentIndex === 0 && media.id === moment.media[0]?.id}
+                    urls={urls}
+                    isParent={isParent}
+                    currentUserId={currentUserId}
+                    canEdit={isParent || moment.creator_id === currentUserId}
+                    onUpdated={handleMomentUpdated}
+                    onDeleted={handleMomentDeleted}
+                    onNewUrls={handleNewMediaUrls}
+                    displayMedia={[media]}
+                  />
+                )),
+              )}
             </div>
           </section>
         ))}
       </div>
 
-      {loading && (
-        <div className="mt-8 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4">
+      {showContinuationLoading && (
+        <div className="mt-8 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4" aria-label="Loading older memories">
           {[1, 2, 3, 4, 5, 6].map((i) => (
             <Skeleton key={i} className="aspect-square rounded-2xl" />
           ))}
@@ -448,46 +507,46 @@ export function Timeline({
       )}
 
       {error ? (
-        <div className="mt-8 text-center">
-          <EmptyState
-            title="We couldn't load memories"
-            description={error}
-            icon={<AlertCircle className="h-8 w-8 text-clay-600" />}
-            className="ring-clay-500/20"
-          />
-          <button
-            type="button"
-            className="btn-primary mt-6"
-            onClick={() => {
-              setCursor(null);
-              setMoments([]);
-              void loadPage();
-            }}
-          >
+        <div className="mt-8 flex items-center justify-center gap-3 rounded-2xl bg-clay-50 px-4 py-3 text-sm text-clay-600" role="alert">
+          <AlertCircle className="h-4 w-4 shrink-0" />
+          <span>We couldn&apos;t load older memories.</span>
+          <button type="button" className="font-black underline underline-offset-2" onClick={() => void loadPage()}>
             Try again
           </button>
         </div>
       ) : null}
 
-      {hasMore && !loading && (
-        <div className="mt-12">
-          <button
-            type="button"
-            className="btn-secondary w-full"
-            onClick={() => void loadPage()}
-          >
-            See earlier memories
-          </button>
-        </div>
-      )}
+      {hasMore ? <div ref={olderMemorySentinel} className="h-8" aria-hidden="true" /> : null}
+
+      {hasMore && !loading ? (
+        <button
+          type="button"
+          className="sr-only mt-2 rounded-lg px-3 py-2 text-sm font-bold text-forest-700 focus:not-sr-only focus:block"
+          onClick={() => void loadPage()}
+        >
+          Load older memories
+        </button>
+      ) : null}
 
       {!hasMore && moments.length > 0 && (
         <div className="mt-12 text-center">
           <p className="text-sm font-bold uppercase tracking-wider text-ink-500">
-            You&apos;re at the beginning of the story
+            The beginning of {childName}&apos;s story
           </p>
         </div>
       )}
+
+      {showScrollTop ? (
+        <button
+          type="button"
+          onClick={scrollToTop}
+          className="fixed bottom-28 right-4 z-30 flex min-h-tap min-w-tap items-center justify-center rounded-full bg-forest-700 p-3 text-white shadow-premium transition hover:bg-forest-800 focus:outline-none focus:ring-2 focus:ring-forest-700 focus:ring-offset-2 md:right-[calc(50%-20rem)]"
+          aria-label="Scroll to top of Memory Lane"
+          title="Scroll to top"
+        >
+          <ArrowUp className="h-5 w-5" aria-hidden="true" />
+        </button>
+      ) : null}
     </section>
   );
 }

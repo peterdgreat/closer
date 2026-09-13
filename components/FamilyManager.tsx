@@ -17,6 +17,7 @@ import { Avatar } from "@/components/ui/Avatar";
 import { Toast, useToast } from "@/components/ui/Toast";
 import { UserPlus, Share2, Copy, Trash2, CheckCircle, ChevronLeft } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { fetchApi } from "@/lib/api-client";
 import Link from "next/link";
 
 export function FamilyManager({
@@ -52,27 +53,33 @@ export function FamilyManager({
     setPending(true);
     setError(null);
     setCopied(false);
-    const response = await fetch("/api/invites", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ familyId, relationship }),
-    });
-    const payload = (await response.json()) as { invite?: { token: string }; error?: string };
-    setPending(false);
-    if (!response.ok || !payload.invite) {
-      setError(payload.error || "Could not create invite");
-      showToast(payload.error || "Could not create invite", "error");
-      return;
+    try {
+      const payload = await fetchApi<{ invite?: { token: string } }>("/api/invites", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ familyId, relationship }),
+      }, "Could not create invite");
+      if (!payload.invite) throw new Error("Could not create invite");
+      setInviteLink(inviteUrl(payload.invite.token, window.location.origin));
+      showToast("Invite link created!");
+    } catch (createError) {
+      const message = createError instanceof Error ? createError.message : "Could not create invite";
+      setError(message);
+      showToast(message, "error");
+    } finally {
+      setPending(false);
     }
-    setInviteLink(inviteUrl(payload.invite.token, window.location.origin));
-    showToast("Invite link created!");
   }
 
   async function copyLink() {
     if (!inviteLink) return;
-    await navigator.clipboard.writeText(inviteLink);
-    setCopied(true);
-    showToast("Link copied to clipboard!");
+    try {
+      await navigator.clipboard.writeText(inviteLink);
+      setCopied(true);
+      showToast("Link copied to clipboard!");
+    } catch {
+      showToast("Could not copy the invite link. Please copy it manually.", "error");
+    }
   }
 
   async function nativeShare() {

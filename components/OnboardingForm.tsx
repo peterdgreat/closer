@@ -19,31 +19,19 @@ export function OnboardingForm() {
     event.preventDefault();
     setPending(true);
     setError(null);
-    const supabase = createClient();
+    try {
+      const supabase = createClient();
+      const { data, error: createError } = await supabase.rpc("create_family_with_child", {
+        p_family_name: `${name.trim()}'s family`,
+        p_child_name: name.trim(),
+        p_date_of_birth: dob,
+      });
+      if (createError) throw createError;
 
-    const { data, error: createError } = await supabase.rpc("create_family_with_child", {
-      p_family_name: `${name.trim()}'s family`,
-      p_child_name: name.trim(),
-      p_date_of_birth: dob,
-    });
+      const created = Array.isArray(data) ? data[0] : data;
+      if (!created) throw new Error("Could not create family");
 
-    if (createError) {
-      setPending(false);
-      setError(createError.message);
-      showToast(createError.message, "error");
-      return;
-    }
-
-    const created = Array.isArray(data) ? data[0] : data;
-    if (!created) {
-      setPending(false);
-      setError("Could not create family");
-      showToast("Could not create family", "error");
-      return;
-    }
-
-    if (photo) {
-      try {
+      if (photo) {
         const [uploaded] = await uploadFilesToR2({
           familyId: created.family_id,
           files: [{ file: photo, kind: "child_avatar" }],
@@ -53,17 +41,18 @@ export function OnboardingForm() {
           .update({ profile_image_key: uploaded.objectKey })
           .eq("id", created.child_id);
         if (updateError) throw updateError;
-      } catch (uploadError) {
-        setPending(false);
-        setError(uploadError instanceof Error ? uploadError.message : "Photo upload failed");
-        showToast(uploadError instanceof Error ? uploadError.message : "Photo upload failed", "error");
-        return;
       }
-    }
 
-    showToast(`Welcome to ${name.trim()}'s family space!`);
-    router.replace("/home");
-    router.refresh();
+      showToast(`Welcome to ${name.trim()}'s family space!`);
+      router.replace("/home");
+      router.refresh();
+    } catch (saveError) {
+      const message = saveError instanceof Error ? saveError.message : "Could not create family";
+      setError(message);
+      showToast(message, "error");
+    } finally {
+      setPending(false);
+    }
   }
 
   return (
@@ -115,12 +104,11 @@ export function OnboardingForm() {
           {error}
         </p>
       ) : null}
-
       {toast && (
-        <Toast 
-          message={toast.message} 
-          type={toast.type} 
-          onClose={hideToast} 
+        <Toast
+          message={toast.message}
+          type={toast.type}
+          onClose={hideToast}
         />
       )}
     </form>

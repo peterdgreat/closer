@@ -3,6 +3,7 @@ import { createClient } from "@/lib/supabase/server";
 import { buildObjectKey, signUploadUrl } from "@/lib/r2";
 import { MAX_IMAGE_BYTES, UploadKind, validateUpload } from "@/lib/media";
 import { deleteR2Objects } from "@/lib/r2-cleanup";
+import { parseJson } from "@/lib/http";
 
 export const runtime = "nodejs";
 
@@ -30,13 +31,8 @@ export async function PATCH(request: Request) {
   } = await supabase.auth.getUser();
   if (!user) return Response.json({ error: "Sign in required" }, { status: 401 });
 
-  const parsed = bodySchema.safeParse(await request.json());
-  if (!parsed.success) {
-    return Response.json(
-      { error: "Invalid child update", issues: parsed.error.flatten() },
-      { status: 400 },
-    );
-  }
+  const parsed = await parseJson(request, bodySchema);
+  if ("response" in parsed) return parsed.response;
 
   const { childId, familyId, name, dateOfBirth, profileImage } = parsed.data;
 

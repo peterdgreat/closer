@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import type { InviteRelationship } from "@/lib/database.types";
+import { apiError, parseJson } from "@/lib/http";
 
 const bodySchema = z.object({
   familyId: z.string().uuid(),
@@ -16,10 +17,8 @@ export async function POST(request: Request) {
     return Response.json({ error: "Sign in required" }, { status: 401 });
   }
 
-  const parsed = bodySchema.safeParse(await request.json());
-  if (!parsed.success) {
-    return Response.json({ error: "Invalid invite" }, { status: 400 });
-  }
+  const parsed = await parseJson(request, bodySchema);
+  if ("response" in parsed) return parsed.response;
 
   const token = Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString("base64url");
   const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
@@ -37,7 +36,7 @@ export async function POST(request: Request) {
     .single();
 
   if (error || !data) {
-    return Response.json({ error: error?.message ?? "Could not create invite" }, { status: 403 });
+    return apiError(error?.message ?? "Could not create invite", error ? 400 : 500);
   }
 
   return Response.json({ invite: data });

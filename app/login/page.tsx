@@ -14,36 +14,40 @@ export default function LoginPage() {
     setPending(true);
     setError(null);
     setStatus(null);
-    const supabase = createClient();
-    const next = new URLSearchParams(window.location.search).get("next") ?? "/home";
-    const { error: authError } = await supabase.auth.signInWithOtp({
-      email,
-      options: {
-        emailRedirectTo: `${window.location.origin}/auth/callback?next=${encodeURIComponent(next)}`,
-      },
-    });
-    setPending(false);
-    if (authError) {
-      setError(authError.message);
-      return;
+    try {
+      const supabase = createClient();
+      const next = new URLSearchParams(window.location.search).get("next") ?? "/home";
+      const { error: authError } = await supabase.auth.signInWithOtp({
+        email,
+        options: {
+          emailRedirectTo: `${window.location.origin}/auth/callback?next=${encodeURIComponent(next)}`,
+        },
+      });
+      if (authError) throw authError;
+      setStatus("Check your email for a sign-in link. You can close this page.");
+    } catch (authError) {
+      setError(authError instanceof Error ? authError.message : "Could not send sign-in link");
+    } finally {
+      setPending(false);
     }
-    setStatus("Check your email for a sign-in link. You can close this page.");
   }
 
   async function signInWithGoogle() {
     setPending(true);
     setError(null);
-    const supabase = createClient();
-    const next = new URLSearchParams(window.location.search).get("next") ?? "/home";
-    const { error: authError } = await supabase.auth.signInWithOAuth({
-      provider: "google",
-      options: {
-        redirectTo: `${window.location.origin}/auth/callback?next=${encodeURIComponent(next)}`,
-      },
-    });
-    if (authError) {
+    try {
+      const supabase = createClient();
+      const next = new URLSearchParams(window.location.search).get("next") ?? "/home";
+      const { error: authError } = await supabase.auth.signInWithOAuth({
+        provider: "google",
+        options: {
+          redirectTo: `${window.location.origin}/auth/callback?next=${encodeURIComponent(next)}`,
+        },
+      });
+      if (authError) throw authError;
+    } catch (authError) {
       setPending(false);
-      setError(authError.message);
+      setError(authError instanceof Error ? authError.message : "Could not start Google sign-in");
     }
   }
 

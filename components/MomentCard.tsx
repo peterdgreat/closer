@@ -38,6 +38,7 @@ export function MomentCard({
   onDeleted,
   onNewUrls,
   className,
+  displayMedia,
 }: {
   moment: TimelineMoment;
   featured?: boolean;
@@ -49,6 +50,7 @@ export function MomentCard({
   onDeleted: (momentId: string) => void;
   onNewUrls?: (urls: Record<string, string>) => void;
   className?: string;
+  displayMedia?: TimelineMoment["media"];
 }) {
   const { toast, showToast, hideToast } = useToast();
   const [reactions, setReactions] = useState(moment.reactions);
@@ -70,6 +72,7 @@ export function MomentCard({
 
   const edited = wasEdited(moment.created_at, moment.updated_at);
   const ageLabel = formatChildAgeAt(moment.child_date_of_birth, moment.occurred_at);
+  const galleryMedia = displayMedia ?? moment.media;
   const reactionSummary = Object.entries(counts).filter(([, count]) => count > 0);
 
   const viewerMedia = useMemo(() => {
@@ -181,10 +184,15 @@ export function MomentCard({
           onClick={() => setViewerIndex(0)}
           aria-label={`Open memory from ${formatWhen(moment.occurred_at)}`}
         >
-          {moment.media.slice(0, 1).map((item) => {
+          {galleryMedia.map((item) => {
               const src = urls[item.object_key];
               return (
-                <div key={item.id} className="absolute inset-0">
+                <div
+                  key={item.id}
+                  className={cn(
+                    "absolute inset-0 overflow-hidden",
+                  )}
+                >
                   {src ? (
                     item.kind === "video" ? (
                       <div className="flex h-full w-full items-center justify-center bg-black">
@@ -250,11 +258,6 @@ export function MomentCard({
                     </div>
                   )}
 
-                  {moment.media.length > 1 && !featured && (
-                    <div className="absolute right-2 top-2 rounded-full bg-ink-900/65 px-2.5 py-1 text-xs font-black text-white backdrop-blur-sm">
-                      +{moment.media.length - 1}
-                    </div>
-                  )}
                 </div>
               );
             })}

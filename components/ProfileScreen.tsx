@@ -11,6 +11,7 @@ import { Avatar } from "@/components/ui/Avatar";
 import { Toast, useToast } from "@/components/ui/Toast";
 import { LogOut, Save, ChevronLeft, Camera, Trash2 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { InstallCloserPrompt } from "@/components/InstallCloserPrompt";
 
 export function ProfileScreen({
   initialProfile,
@@ -250,6 +251,8 @@ export function ProfileScreen({
             </div>
           </div>
         </section>
+
+        <InstallCloserPrompt mode="manual" />
 
         <div className="space-y-3">
           <button

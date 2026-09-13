@@ -2,6 +2,9 @@ import Link from "next/link";
 import { getCurrentFamily } from "@/lib/family";
 import { Images, Users, User, PlusCircle } from "lucide-react";
 import { NavItem } from "./NavItem";
+import { InstallCloserPrompt } from "@/components/InstallCloserPrompt";
+import { OfflineNotice } from "@/components/OfflineNotice";
+import { Logo } from "@/components/logo";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const family = await getCurrentFamily();
@@ -11,12 +14,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       <header className="border-b border-cream-200 bg-cream-50/80 px-5 py-4 backdrop-blur-md">
         <div className="flex items-center justify-between gap-3">
           <Link href="/home" className="group flex items-center gap-2">
-            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-forest-700 text-white transition-transform group-active:scale-95">
-              <span className="text-lg font-black leading-none">C</span>
-            </div>
-            <span className="text-xl font-black tracking-tight text-ink-900">
-              Closer
-            </span>
+            <Logo showWordmark className="transition-transform group-active:scale-95" />
           </Link>
           
           <div className="flex items-center gap-2">
@@ -28,6 +26,9 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       <div className="relative z-0">
         {children}
       </div>
+
+      {family ? <InstallCloserPrompt childName={family.child?.name} /> : null}
+      <OfflineNotice />
 
       {family ? (
         <nav

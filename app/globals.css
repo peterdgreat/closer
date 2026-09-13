@@ -3,8 +3,17 @@
 @tailwind utilities;
 
 :root {
-  --bg: #f7f1e8;
-  --ink: #1c1712;
+  --closer-terracotta: #B5502E;
+  --closer-terracotta-dark: #8C3B22;
+  --closer-burgundy: #5C2A2A;
+  --closer-taupe: #8C6A4E;
+  --closer-ink: #2A211B;
+  --closer-espresso: #241A15;
+  --closer-cream: #F6EEE3;
+  --closer-sand: #EADBC8;
+  --font-serif: var(--font-fraunces);
+  --bg: var(--closer-cream);
+  --ink: var(--closer-ink);
   color-scheme: light;
 }
 
@@ -18,8 +27,14 @@ body {
   color: var(--ink);
 }
 
+@supports (padding: env(safe-area-inset-top)) {
+  body {
+    padding-top: env(safe-area-inset-top);
+  }
+}
+
 :focus-visible {
-  outline: 3px solid #2f6b4f;
+  outline: 3px solid var(--closer-terracotta);
   outline-offset: 3px;
 }
 
@@ -33,7 +48,7 @@ body {
   }
 
   .btn-primary {
-    @apply btn bg-forest-700 text-white shadow-premium hover:bg-forest-800 hover:shadow-premium-hover;
+    @apply btn bg-terracotta text-white shadow-premium hover:bg-terracotta-dark hover:shadow-premium-hover;
   }
 
   .btn-secondary {
@@ -49,7 +64,7 @@ body {
   }
 
   .field {
-    @apply w-full rounded-2xl border border-cream-200 bg-white px-4 py-3 text-lg text-ink-900 transition-all placeholder:text-ink-500/50 focus:border-forest-600 focus:ring-1 focus:ring-forest-600;
+    @apply w-full rounded-2xl border border-cream-200 bg-white px-4 py-3 text-lg text-ink-900 transition-all placeholder:text-ink-500/50 focus:border-terracotta focus:ring-1 focus:ring-terracotta;
   }
 
   .label {

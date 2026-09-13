@@ -10,6 +10,9 @@
 - Kept historical age context inside the immersive memory viewer rather than on every gallery tile.
 - Added URL-addressable year/month navigation with scroll-synchronized active periods.
 - Added authenticated period metadata loading so older months can be opened without loading their media first.
+- Replaced manual older-memory pagination with prefetching infinite scroll and stable timestamp/id cursors.
+- Added inline continuation retry, delayed gallery skeletons, and a quiet story-beginning marker.
+- Added PWA manifest metadata, standalone display, installable icons, conservative service-worker caching, and optional install prompts with iOS guidance.
 - Preserved pagination, private signed media, editing, deletion, reactions, and comments.
 
 Known limitations:

@@ -12,6 +12,12 @@ Chapters are displayed newest first while each chapter's memories remain ordered
 
 The sticky period navigator uses the authenticated `/api/moments/periods` endpoint for year/month/count metadata. Selecting a period updates `/home?year=YYYY&month=M`, loads that period if it is outside the current page, and scrolls to its chapter. Intersection observation updates the URL while the user browses manually. Empty months are omitted from the picker.
 
+Older memories load automatically through an intersection sentinel before the end of the visible story. The continuation query uses `occurred_at DESC, id DESC` with a compound cursor, merges by moment id, and keeps existing content visible if a request fails. A delayed photo-grid skeleton avoids flicker on fast connections; a focusable fallback control remains available for keyboard and assistive-technology users.
+
+## PWA installation
+
+The authenticated app shell mounts an optional `InstallCloserPrompt`. It waits for a meaningful visit, respects a seven-day local dismissal cooldown, detects standalone mode, uses the browser install event where available, and provides accurate Safari/iOS manual instructions otherwise. The service worker uses a conservative static-resource-only cache and intentionally excludes private API, auth, and signed media traffic.
+
 ## Composition
 
 `Timeline` chooses a deterministic composition from chapter size. A single memory receives a full-width frame, two memories use a balanced split, three or more memories use a larger first memory with supporting tiles, and larger chapters continue in a stable three-column layout on desktop. Existing `MomentCard` behavior remains responsible for private media, reactions, comments, edit, and delete actions.

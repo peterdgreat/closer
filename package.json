@@ -10,6 +10,7 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
+    "seed:memory-lane": "node scripts/seed-memory-lane.mjs",
     "r2:setup-cors": "node scripts/setup-r2-cors.mjs"
   },
   "dependencies": {

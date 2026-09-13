@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { signViewUrl } from "@/lib/r2";
+import { parseJson } from "@/lib/http";
 
 const bodySchema = z.object({
   familyId: z.string().uuid().optional(),
@@ -16,10 +17,8 @@ export async function POST(request: Request) {
     return Response.json({ error: "Sign in required" }, { status: 401 });
   }
 
-  const parsed = bodySchema.safeParse(await request.json());
-  if (!parsed.success) {
-    return Response.json({ error: "Invalid request" }, { status: 400 });
-  }
+  const parsed = await parseJson(request, bodySchema);
+  if ("response" in parsed) return parsed.response;
 
   const { familyId, objectKeys } = parsed.data;
   const urls: Record<string, string> = {};

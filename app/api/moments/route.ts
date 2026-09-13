@@ -3,6 +3,7 @@ import { createClient } from "@/lib/supabase/server";
 import { MAX_IMAGES_PER_MOMENT, MAX_VIDEOS_PER_MOMENT, UploadKind, validateUpload } from "@/lib/media";
 import { buildObjectKey, signUploadUrl } from "@/lib/r2";
 import { deleteR2Objects } from "@/lib/r2-cleanup";
+import { parseJson } from "@/lib/http";
 
 export const runtime = "nodejs";
 
@@ -33,13 +34,8 @@ export async function PATCH(request: Request) {
   } = await supabase.auth.getUser();
   if (!user) return Response.json({ error: "Sign in required" }, { status: 401 });
 
-  const parsed = patchSchema.safeParse(await request.json());
-  if (!parsed.success) {
-    return Response.json(
-      { error: "Invalid moment update", issues: parsed.error.flatten() },
-      { status: 400 },
-    );
-  }
+  const parsed = await parseJson(request, patchSchema);
+  if ("response" in parsed) return parsed.response;
 
   const { momentId, caption, occurredAt, addMedia, removeMediaIds } = parsed.data;
 
@@ -233,7 +229,8 @@ export async function DELETE(request: Request) {
   let momentId = url.searchParams.get("momentId");
   if (!momentId) {
     try {
-      const parsed = deleteSchema.safeParse(await request.json());
+      const body = await request.json();
+      const parsed = deleteSchema.safeParse(body);
       if (parsed.success) momentId = parsed.data.momentId;
     } catch {
       // fall through

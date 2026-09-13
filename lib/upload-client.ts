@@ -1,4 +1,5 @@
 import { UploadKind } from "@/lib/media";
+import { fetchApi } from "@/lib/api-client";
 
 type SignResponse = {
   uploads: {
@@ -15,7 +16,7 @@ export async function uploadFilesToR2(params: {
   familyId: string;
   files: { file: File; kind: UploadKind }[];
 }): Promise<{ objectKey: string; mimeType: string; size: number; kind: UploadKind }[]> {
-  const response = await fetch("/api/uploads/sign", {
+  const payload = await fetchApi<SignResponse>("/api/uploads/sign", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
@@ -26,12 +27,8 @@ export async function uploadFilesToR2(params: {
         size: file.size,
       })),
     }),
-  });
-
-  const payload = (await response.json()) as SignResponse;
-  if (!response.ok || !payload.uploads) {
-    throw new Error(payload.error || "Could not start upload");
-  }
+  }, "Could not start upload");
+  if (!payload.uploads) throw new Error(payload.error || "Could not start upload");
 
   await Promise.all(
     payload.uploads.map(async (signed, index) => {
@@ -41,9 +38,7 @@ export async function uploadFilesToR2(params: {
         headers: { "Content-Type": file.type },
         body: file,
       });
-      if (!put.ok) {
-        throw new Error("Upload failed. Please try again.");
-      }
+      if (!put.ok) throw new Error(`Upload failed for ${file.name}. Please try again.`);
     }),
   );
 
@@ -86,18 +81,15 @@ export async function fetchViewUrls(
   const urls: Record<string, string> = {};
   for (let index = 0; index < unique.length; index += 40) {
     const chunk = unique.slice(index, index + 40);
-    const response = await fetch("/api/media/view-urls", {
+    const payload = await fetchApi<{ urls?: Record<string, string> }>("/api/media/view-urls", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         familyId: options.familyId,
         objectKeys: chunk,
       }),
-    });
-    const payload = (await response.json()) as { urls?: Record<string, string>; error?: string };
-    if (!response.ok || !payload.urls) {
-      throw new Error(payload.error || "Could not load photos");
-    }
+    }, "Could not load photos");
+    if (!payload.urls) throw new Error("Could not load photos");
     Object.assign(urls, payload.urls);
   }
   return urls;
