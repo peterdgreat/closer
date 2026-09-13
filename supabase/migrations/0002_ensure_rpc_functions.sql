@@ -107,7 +107,7 @@ begin
 
   select * into inviter_profile
   from public.profiles
-  where id = invite_row.created_by;
+  where id = invite_row.inviter_id;
 
   family_name := family_row.name;
   child_name := child_row.name;

@@ -1,34 +1,51 @@
 import Link from "next/link";
 import { getCurrentFamily } from "@/lib/family";
+import { Images, Users, User, PlusCircle } from "lucide-react";
+import { NavItem } from "./NavItem";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const family = await getCurrentFamily();
 
   return (
-    <div className="mx-auto min-h-dvh max-w-lg pb-24">
-      <header className="sticky top-0 z-10 border-b border-cream-200 bg-cream-100/95 px-4 py-3 backdrop-blur">
+    <div className="mx-auto min-h-dvh max-w-lg bg-cream-50 pb-24 shadow-2xl shadow-ink-900/5 ring-1 ring-ink-900/5">
+      <header className="border-b border-cream-200 bg-cream-50/80 px-5 py-4 backdrop-blur-md">
         <div className="flex items-center justify-between gap-3">
-          <Link href="/home" className="text-xl font-extrabold text-ink-900">
-            Closer
+          <Link href="/home" className="group flex items-center gap-2">
+            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-forest-700 text-white transition-transform group-active:scale-95">
+              <span className="text-lg font-black leading-none">C</span>
+            </div>
+            <span className="text-xl font-black tracking-tight text-ink-900">
+              Closer
+            </span>
           </Link>
-          <form action="/auth/signout" method="post">
-            <button type="submit" className="min-h-tap rounded-xl px-3 text-base font-semibold text-ink-700">
-              Log out
-            </button>
-          </form>
+          
+          <div className="flex items-center gap-2">
+            {/* Action items could go here */}
+          </div>
         </div>
       </header>
-      {children}
+      
+      <div className="relative z-0">
+        {children}
+      </div>
+
       {family ? (
         <nav
-          className="fixed bottom-0 left-0 right-0 border-t border-cream-200 bg-cream-50/95 backdrop-blur"
+          className="fixed bottom-0 left-0 right-0 z-40 border-t border-cream-200 bg-cream-50/90 pb-safe backdrop-blur-lg"
           aria-label="Main navigation"
         >
-          <div className="mx-auto flex max-w-lg">
-            <NavItem href="/home" label="Home" />
-            {family.isParent ? <NavItem href="/moments/new" label="Add" /> : null}
-            <NavItem href="/family" label="Family" />
-            <NavItem href="/profile" label="Profile" />
+          <div className="mx-auto flex max-w-lg items-stretch justify-around px-2 py-1">
+            <NavItem href="/home" label="Memory Lane" icon={<Images className="h-6 w-6" />} />
+            {family.isParent && (
+              <NavItem 
+                href="/moments/new" 
+                label="Add memory" 
+                icon={<PlusCircle className="h-6 w-6" />} 
+                primary 
+              />
+            )}
+            <NavItem href="/family" label="Family" icon={<Users className="h-6 w-6" />} />
+            <NavItem href="/profile" label="Profile" icon={<User className="h-6 w-6" />} />
           </div>
         </nav>
       ) : null}
@@ -36,13 +53,3 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   );
 }
 
-function NavItem({ href, label }: { href: string; label: string }) {
-  return (
-    <Link
-      href={href}
-      className="flex min-h-[64px] flex-1 items-center justify-center text-lg font-bold text-forest-800"
-    >
-      {label}
-    </Link>
-  );
-}

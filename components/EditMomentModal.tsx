@@ -23,6 +23,10 @@ type PatchMedia = {
   sort_order: number;
 };
 
+import { Toast, useToast } from "@/components/ui/Toast";
+import { X, Calendar, Clock, Trash2, Plus, Camera, Video, Save } from "lucide-react";
+import { cn } from "@/lib/utils";
+
 export function EditMomentModal({
   open,
   moment,
@@ -42,6 +46,8 @@ export function EditMomentModal({
   onSaved: (updated: TimelineMoment, newUrls: Record<string, string>) => void;
   onNewUrls?: (urls: Record<string, string>) => void;
 }) {
+  const { toast, showToast, hideToast } = useToast();
+  
   const [caption, setCaption] = useState(moment.caption ?? "");
   const [customDate, setCustomDate] = useState("");
   const [customTime, setCustomTime] = useState("");
@@ -81,32 +87,6 @@ export function EditMomentModal({
   }
 
   useEffect(() => {
-    if (open) {
-      setCaption(moment.caption ?? "");
-      const occurred = new Date(moment.occurred_at);
-      setCustomDate(toLocalDateInputValue(occurred));
-      setCustomTime(toLocalTimeInputValue(occurred));
-      setMedia(
-        moment.media.map((m, i) => ({
-          id: m.id,
-          object_key: m.object_key,
-          kind: m.kind,
-          mime_type: m.mime_type,
-          byte_size: 0,
-          sort_order: i,
-        })),
-      );
-      setRemovedMediaIds(new Set());
-      setPendingAdd([]);
-      setPendingVideo(null);
-      setError(null);
-      setDateError(null);
-      setPending(false);
-      setTimeout(() => cancelRef.current?.focus(), 50);
-    }
-  }, [open, moment]);
-
-  useEffect(() => {
     function onKey(e: KeyboardEvent) {
       if (e.key === "Escape" && open) onClose();
     }
@@ -144,28 +124,31 @@ export function EditMomentModal({
       childDateOfBirth,
     });
     if (!validation.ok) {
-      setDateError(occurredAtValidationMessage(validation, childName));
+      const msg = occurredAtValidationMessage(validation, childName);
+      if (!msg) return;
+      setDateError(msg);
+      showToast(msg, "error");
       return;
     }
 
     const totalMediaAfterRemove = media.filter((m) => !removedMediaIds.has(m.id)).length +
       pendingAdd.length + (pendingVideo ? 1 : 0);
     if (totalMediaAfterRemove === 0) {
-      setError("A memory must keep at least one photo or video.");
+      showToast("A memory must keep at least one photo or video.", "error");
       return;
     }
 
     for (const file of pendingAdd) {
       const bad = validateUpload("moment_image", file.type, file.size);
       if (bad) {
-        setError(bad);
+        showToast(bad, "error");
         return;
       }
     }
     if (pendingVideo) {
       const bad = validateUpload("moment_video", pendingVideo.type, pendingVideo.size);
       if (bad) {
-        setError(bad);
+        showToast(bad, "error");
         return;
       }
     }
@@ -261,9 +244,11 @@ export function EditMomentModal({
         })),
       };
 
+      showToast("Memory updated successfully!");
       onSaved(updatedMoment, { ...allUrls, ...newSigned });
     } catch (saveError) {
       setError(saveError instanceof Error ? saveError.message : "Could not save changes");
+      showToast(saveError instanceof Error ? saveError.message : "Could not save changes", "error");
       setPending(false);
     }
   }
@@ -272,18 +257,19 @@ export function EditMomentModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end justify-center bg-ink-900/50 px-3 py-4 sm:items-center sm:py-8"
+      className="fixed inset-0 z-[60] flex items-end justify-center bg-ink-900/60 px-0 sm:items-center sm:px-4 sm:py-8 backdrop-blur-sm"
       role="dialog"
       aria-modal="true"
       aria-labelledby="edit-moment-title"
+      onClick={onClose}
     >
       <form
         onSubmit={onSubmit}
-        className="max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-3xl bg-white p-6 shadow-xl ring-1 ring-cream-200"
+        className="max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-t-[2.5rem] bg-cream-50 p-6 pb-12 shadow-2xl ring-1 ring-cream-200 sm:rounded-[2.5rem] sm:pb-8 animate-in slide-in-from-bottom duration-300"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-start justify-between gap-3">
-          <h2 id="edit-moment-title" className="text-2xl font-extrabold text-ink-900">
+        <div className="flex items-center justify-between gap-3 sticky top-0 bg-cream-50 z-10 pb-4">
+          <h2 id="edit-moment-title" className="text-2xl font-black text-ink-900">
             Edit memory
           </h2>
           <button
@@ -291,73 +277,77 @@ export function EditMomentModal({
             ref={cancelRef}
             onClick={onClose}
             disabled={pending}
-            aria-label="Close"
-            className="min-h-tap min-w-tap rounded-2xl text-ink-700 hover:bg-cream-100"
+            className="flex h-10 w-10 items-center justify-center rounded-xl bg-white text-ink-700 shadow-sm ring-1 ring-cream-200 transition-transform active:scale-95"
           >
-            ✕
+            <X className="h-5 w-5" />
           </button>
         </div>
 
-        <div className="mt-5 space-y-5">
-          <fieldset className="space-y-3">
-            <legend className="label">Memory date</legend>
-            <div className="grid grid-cols-2 gap-2">
-              <div>
-                <label htmlFor="edit-occurred-date" className="sr-only">Date</label>
+        <div className="space-y-8">
+          <section className="space-y-4">
+            <label className="label">Memory date</label>
+            <div className="grid grid-cols-2 gap-3">
+              <div className="relative">
+                <Calendar className="absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-500" />
                 <input
-                  id="edit-occurred-date"
                   type="date"
-                  className="field"
+                  className="field pl-11"
                   value={customDate}
                   min="2000-01-01"
                   onChange={(e) => setCustomDate(e.target.value)}
                 />
               </div>
-              <div>
-                <label htmlFor="edit-occurred-time" className="sr-only">Time</label>
+              <div className="relative">
+                <Clock className="absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-500" />
                 <input
-                  id="edit-occurred-time"
                   type="time"
-                  className="field"
+                  className="field pl-11"
                   value={customTime}
                   onChange={(e) => setCustomTime(e.target.value)}
                 />
               </div>
             </div>
-            {dateError ? (
-              <p className="text-base text-clay-600" role="alert">{dateError}</p>
-            ) : null}
-          </fieldset>
+            {dateError && (
+              <p className="text-sm font-bold text-clay-600" role="alert">{dateError}</p>
+            )}
+          </section>
 
-          <div>
+          <section className="space-y-4">
             <label htmlFor="edit-caption" className="label">Caption</label>
             <textarea
               id="edit-caption"
-              className="field min-h-24"
+              className="field min-h-32 text-balance"
               maxLength={500}
               value={caption}
               onChange={(e) => setCaption(e.target.value)}
             />
-          </div>
+          </section>
 
-          <fieldset className="space-y-3">
-            <legend className="label">Manage photos/videos</legend>
-            <ul className="space-y-3">
+          <section className="space-y-4">
+            <label className="label">Manage photos & video</label>
+            <div className="grid grid-cols-3 gap-3">
               {media.map((item) => {
                 const removed = removedMediaIds.has(item.id);
                 return (
-                  <li
+                  <div
                     key={item.id}
-                    className={`flex items-center gap-3 rounded-2xl p-2 ring-1 ring-cream-200 ${
-                      removed ? "bg-clay-50 opacity-60" : "bg-cream-50"
-                    }`}
+                    className={cn(
+                      "relative aspect-square overflow-hidden rounded-2xl ring-1 transition-all",
+                      removed 
+                        ? "bg-clay-50 ring-clay-200 opacity-40 scale-95" 
+                        : "bg-white ring-cream-200 shadow-sm"
+                    )}
                   >
-                    <span className="text-sm font-semibold text-ink-700">
-                      {item.kind === "video" ? "Video" : `Photo ${item.sort_order + 1}`}
-                    </span>
-                    <span className="truncate text-sm text-ink-500 flex-1">
-                      {item.object_key.split("/").pop()}
-                    </span>
+                    <div className="flex h-full w-full flex-col items-center justify-center p-2 text-center">
+                      {item.kind === "video" ? (
+                        <Video className={cn("h-6 w-6 mb-1", removed ? "text-clay-600" : "text-forest-700")} />
+                      ) : (
+                        <Camera className={cn("h-6 w-6 mb-1", removed ? "text-clay-600" : "text-forest-700")} />
+                      )}
+                      <span className={cn("text-[8px] font-black uppercase tracking-widest truncate w-full px-1", removed ? "text-clay-700" : "text-ink-500")}>
+                        {item.object_key.split("/").pop()}
+                      </span>
+                    </div>
                     <button
                       type="button"
                       onClick={() => {
@@ -368,88 +358,74 @@ export function EditMomentModal({
                           return next;
                         });
                       }}
-                      className="btn-danger !min-h-9 !py-2 !px-3 text-base"
-                      aria-pressed={removed}
+                      className={cn(
+                        "absolute right-1 top-1 flex h-6 w-6 items-center justify-center rounded-full shadow-sm transition-colors",
+                        removed 
+                          ? "bg-forest-700 text-white" 
+                          : "bg-clay-600 text-white"
+                      )}
                     >
-                      {removed ? "Undo remove" : "Remove"}
+                      {removed ? <Plus className="h-3 w-3" /> : <Trash2 className="h-3 w-3" />}
                     </button>
-                  </li>
+                  </div>
                 );
               })}
-            </ul>
-
-            {remainingImages > 0 ? (
-              <div>
-                <label htmlFor="edit-add-photos" className="label">
-                  Add photos ({remainingImages} more allowed)
+              
+              {remainingImages > 0 && (
+                <label className="flex aspect-square cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed border-cream-300 bg-white text-ink-500 transition-colors hover:border-forest-600 hover:text-forest-700">
+                  <Camera className="mb-2 h-5 w-5" />
+                  <span className="text-[10px] font-black uppercase tracking-wider">Add</span>
+                  <input
+                    type="file"
+                    accept={photoAccept}
+                    multiple
+                    className="sr-only"
+                    onChange={(e) => {
+                      const files = Array.from(e.target.files ?? []).slice(0, remainingImages);
+                      setPendingAdd(files);
+                    }}
+                  />
                 </label>
-                <input
-                  id="edit-add-photos"
-                  type="file"
-                  accept={photoAccept}
-                  multiple
-                  className="field file:mr-3 file:rounded-xl file:border-0 file:bg-cream-200 file:px-3 file:py-2 file:font-semibold"
-                  onChange={(e) => {
-                    const files = Array.from(e.target.files ?? []).slice(0, remainingImages);
-                    setPendingAdd(files);
-                  }}
-                />
-                {pendingAdd.length > 0 ? (
-                  <p className="mt-2 text-base text-ink-700">
-                    {pendingAdd.length} photo{pendingAdd.length === 1 ? "" : "s"} to add
-                  </p>
-                ) : null}
+              )}
+            </div>
+            {(pendingAdd.length > 0 || pendingVideo) && (
+              <div className="rounded-2xl bg-forest-50 p-4 ring-1 ring-forest-200">
+                <p className="text-xs font-bold text-forest-800">
+                  {pendingAdd.length > 0 && `${pendingAdd.length} photos to add. `}
+                  {pendingVideo && "1 video to add."}
+                </p>
               </div>
-            ) : null}
+            )}
+          </section>
 
-            {!existingVideo && !pendingVideo ? (
-              <div>
-                <label htmlFor="edit-add-video" className="label">Add video (optional)</label>
-                <input
-                  id="edit-add-video"
-                  type="file"
-                  accept={videoAccept}
-                  className="field file:mr-3 file:rounded-xl file:border-0 file:bg-cream-200 file:px-3 file:py-2 file:font-semibold"
-                  onChange={(e) => setPendingVideo(e.target.files?.[0] ?? null)}
-                />
-              </div>
-            ) : pendingVideo ? (
-              <p className="text-base text-ink-700">
-                Video to add: {pendingVideo.name}
-                <button
-                  type="button"
-                  onClick={() => setPendingVideo(null)}
-                  className="ml-3 text-clay-600 underline"
-                >
-                  Cancel
-                </button>
-              </p>
-            ) : null}
-          </fieldset>
-
-          {error ? (
-            <p className="text-lg text-clay-600" role="alert">{error}</p>
-          ) : null}
-        </div>
-
-        <div className="mt-6 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-          <button
-            type="button"
-            onClick={onClose}
-            disabled={pending}
-            className="btn-secondary w-full sm:w-auto"
-          >
-            Cancel
-          </button>
-          <button
-            type="submit"
-            className="btn-primary w-full sm:w-auto"
-            disabled={pending}
-          >
-            {pending ? "Saving…" : "Save changes"}
-          </button>
+          <div className="pt-4 space-y-3">
+            <button
+              type="submit"
+              disabled={pending}
+              className="btn-primary w-full gap-2 shadow-premium hover:shadow-premium-hover"
+            >
+              <Save className="h-5 w-5" />
+              {pending ? "Saving changes..." : "Save changes"}
+            </button>
+            <button
+              type="button"
+              onClick={onClose}
+              disabled={pending}
+              className="btn-ghost w-full"
+            >
+              Cancel
+            </button>
+          </div>
         </div>
       </form>
+
+      {toast && (
+        <Toast 
+          message={toast.message} 
+          type={toast.type} 
+          onClose={hideToast} 
+        />
+      )}
     </div>
   );
 }

@@ -1,13 +1,14 @@
 "use client";
 
-import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { formatChildHeading } from "@/lib/age";
+import { formatChildAge } from "@/lib/age";
 import { fetchViewUrls } from "@/lib/upload-client";
 import type { CurrentFamily } from "@/lib/family";
-import { Timeline } from "@/components/Timeline";
+import { Avatar } from "@/components/ui/Avatar";
 import { EditChildProfileModal } from "@/components/EditChildProfileModal";
+import { Timeline } from "@/components/Timeline";
+import { Settings } from "lucide-react";
 
 export function HomeClient({ family }: { family: CurrentFamily }) {
   const router = useRouter();
@@ -28,67 +29,7 @@ export function HomeClient({ family }: { family: CurrentFamily }) {
   }, [child.profile_image_key, family.familyId]);
 
   return (
-    <main className="px-5 py-6">
-      <section className="flex items-center gap-4">
-        {avatarUrl ? (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img
-            src={avatarUrl}
-            alt={`${childState.name} profile photo`}
-            className="h-20 w-20 rounded-full object-cover ring-2 ring-white"
-          />
-        ) : (
-          <div
-            className="flex h-20 w-20 items-center justify-center rounded-full bg-forest-700 text-2xl font-extrabold text-white"
-            aria-hidden
-          >
-            {childState.name.slice(0, 1).toUpperCase()}
-          </div>
-        )}
-        <div className="min-w-0 flex-1">
-          <h1 className="text-2xl font-extrabold leading-tight text-ink-900">
-            {formatChildHeading(childState.name, childState.date_of_birth)}
-          </h1>
-          <p className="text-base text-ink-700">Private family timeline</p>
-        </div>
-        {family.isParent ? (
-          <button
-            type="button"
-            onClick={() => setEditOpen(true)}
-            className="btn-secondary !min-h-tap !min-w-tap !px-3 !py-3 text-sm font-semibold"
-            aria-label={`Edit ${childState.name} profile`}
-          >
-            Edit profile
-          </button>
-        ) : null}
-      </section>
-
-      {family.isParent ? (
-        <div className="mt-6 flex flex-col gap-3 sm:flex-row">
-          <Link href="/moments/new" className="btn-primary flex-1 text-center">
-            Add a moment
-          </Link>
-          <Link href="/family" className="btn-secondary flex-1 text-center">
-            Family settings
-          </Link>
-          <Link href="/profile" className="btn-secondary flex-1 text-center">
-            My profile
-          </Link>
-        </div>
-      ) : (
-        <div className="mt-6 flex flex-col gap-3 sm:flex-row">
-          <p className="rounded-2xl bg-white p-4 text-lg text-ink-700 flex-1">
-            New photos and videos from {childState.name} appear here.
-          </p>
-          <Link href="/family" className="btn-secondary flex-1 text-center">
-            Family
-          </Link>
-          <Link href="/profile" className="btn-secondary flex-1 text-center">
-            My profile
-          </Link>
-        </div>
-      )}
-
+    <main className="py-6">
       <Timeline
         familyId={family.familyId}
         childId={child.id}
@@ -97,7 +38,52 @@ export function HomeClient({ family }: { family: CurrentFamily }) {
         isParent={family.isParent}
         currentUserId={family.userId}
         onMomentChanged={() => router.refresh()}
+        featuredAside={
+          <div className="flex min-w-0 items-start justify-between gap-4 border-b border-cream-200/80 pb-6">
+            <div className="relative shrink-0">
+              {family.isParent ? (
+                <button
+                  type="button"
+                  onClick={() => setEditOpen(true)}
+                  className="group/avatar block rounded-full focus:outline-none focus:ring-2 focus:ring-forest-700 focus:ring-offset-2"
+                  aria-label={`Edit ${childState.name} profile`}
+                  title="Edit profile"
+                >
+                  <Avatar
+                    src={avatarUrl}
+                    name={childState.name}
+                    size="lg"
+                    className="ring-4 ring-forest-700/10 transition-transform group-hover/avatar:scale-105"
+                  />
+                  <span className="absolute -bottom-1 -right-1 flex h-6 w-6 items-center justify-center rounded-full bg-forest-700 text-white shadow-sm">
+                    <Settings className="h-3.5 w-3.5" />
+                  </span>
+                </button>
+              ) : (
+                <Avatar
+                  src={avatarUrl}
+                  name={childState.name}
+                  size="lg"
+                  className="ring-4 ring-forest-700/10"
+                />
+              )}
+            </div>
+            <div className="min-w-0 flex-1">
+              <p className="text-[10px] font-black uppercase tracking-[0.24em] text-forest-700">Memory Lane</p>
+              <h1 className="mt-1 truncate font-serif text-3xl font-bold leading-tight text-ink-900">
+                {childState.name}
+              </h1>
+              <p className="mt-1 text-base font-bold text-ink-700">
+                {formatChildAge(childState.date_of_birth)}
+              </p>
+              <p className="mt-1 text-xs font-bold text-ink-500">
+                Born {new Intl.DateTimeFormat(undefined, { month: "long", day: "numeric", year: "numeric" }).format(new Date(`${childState.date_of_birth}T00:00:00`))}
+              </p>
+            </div>
+          </div>
+        }
       />
+
 
       <EditChildProfileModal
         open={editOpen}

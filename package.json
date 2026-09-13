@@ -1,6 +1,6 @@
 {
   "name": "closer",
-  "version": "0.1.0",
+  "version": "0.1.2",
   "private": true,
   "scripts": {
     "dev": "node scripts/sync-dev-env.mjs && next dev",
@@ -18,9 +18,12 @@
     "@supabase/ssr": "^0.12.5",
     "@supabase/supabase-js": "^2.49.4",
     "caniuse-lite": "^1.0.30001810",
+    "clsx": "^2.1.1",
+    "lucide-react": "^1.41.0",
     "next": "^15.2.4",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
+    "tailwind-merge": "^3.6.0",
     "zod": "^3.24.2"
   },
   "devDependencies": {

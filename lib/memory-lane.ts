@@ -1,0 +1,83 @@
+import { formatChildAgeAt } from "./age";
+
+const DAY_MS = 1000 * 60 * 60 * 24;
+
+export type MemoryLaneChapter<T> = {
+  key: string;
+  title: string;
+  ageLabel: string;
+  rangeLabel: string;
+  moments: T[];
+};
+
+function dayDistance(dateOfBirth: string, occurredAt: string): number {
+  const birth = new Date(`${dateOfBirth}T00:00:00Z`);
+  const occurred = new Date(occurredAt);
+  const occurredDay = new Date(Date.UTC(
+    occurred.getUTCFullYear(),
+    occurred.getUTCMonth(),
+    occurred.getUTCDate(),
+  ));
+  return Math.floor((occurredDay.getTime() - birth.getTime()) / DAY_MS);
+}
+
+function dateLabel(date: Date): string {
+  return new Intl.DateTimeFormat(undefined, {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+  }).format(date);
+}
+
+function chapterFor(dateOfBirth: string, occurredAt: string): { key: string; title: string } {
+  const days = dayDistance(dateOfBirth, occurredAt);
+  if (days === 0) return { key: "beginning", title: "The beginning" };
+  if (days < 0) return { key: "before-birth", title: "Before birth" };
+  if (days < 7) return { key: "first-week", title: "First week" };
+  if (days < 56) {
+    const week = Math.floor(days / 7);
+    return { key: `week-${week}`, title: `Week ${week}` };
+  }
+
+  const occurred = new Date(occurredAt);
+  const birth = new Date(`${dateOfBirth}T00:00:00Z`);
+  const months =
+    (occurred.getUTCFullYear() - birth.getUTCFullYear()) * 12
+    + occurred.getUTCMonth() - birth.getUTCMonth()
+    - (occurred.getUTCDate() < birth.getUTCDate() ? 1 : 0);
+  const monthLabel = months === 1 ? "1 month" : `${months} months`;
+  return { key: `month-${months}`, title: monthLabel };
+}
+
+export function groupMemoryLane<T extends { occurred_at: string }>(
+  moments: T[],
+  dateOfBirth: string,
+): MemoryLaneChapter<T>[] {
+  const sorted = [...moments].sort((a, b) =>
+    a.occurred_at < b.occurred_at ? 1 : -1,
+  );
+  const groups = new Map<string, MemoryLaneChapter<T>>();
+
+  for (const moment of sorted) {
+    const chapter = chapterFor(dateOfBirth, moment.occurred_at);
+    const existing = groups.get(chapter.key);
+    if (existing) {
+      existing.moments.push(moment);
+      continue;
+    }
+
+    groups.set(chapter.key, {
+      key: chapter.key,
+      title: chapter.title,
+      ageLabel: formatChildAgeAt(dateOfBirth, moment.occurred_at),
+      rangeLabel: dateLabel(new Date(moment.occurred_at)),
+      moments: [moment],
+    });
+  }
+
+  return [...groups.values()].sort((a, b) => {
+    const aTime = a.moments[a.moments.length - 1]?.occurred_at ?? "";
+    const bTime = b.moments[b.moments.length - 1]?.occurred_at ?? "";
+    return aTime < bTime ? 1 : -1;
+  });
+}

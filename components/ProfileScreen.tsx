@@ -7,6 +7,11 @@ import { createClient } from "@/lib/supabase/client";
 import { IMAGE_MIME_TYPES, validateUpload } from "@/lib/media";
 import { fetchViewUrls, uploadSingleFileToR2 } from "@/lib/upload-client";
 
+import { Avatar } from "@/components/ui/Avatar";
+import { Toast, useToast } from "@/components/ui/Toast";
+import { LogOut, Save, ChevronLeft, Camera, Trash2 } from "lucide-react";
+import { cn } from "@/lib/utils";
+
 export function ProfileScreen({
   initialProfile,
 }: {
@@ -22,6 +27,8 @@ export function ProfileScreen({
 }) {
   const router = useRouter();
   const supabase = createClient();
+  const { toast, showToast, hideToast } = useToast();
+  
   const [displayName, setDisplayName] = useState(initialProfile.displayName);
   const [pendingAvatar, setPendingAvatar] = useState<File | null>(null);
   const [removeAvatar, setRemoveAvatar] = useState(false);
@@ -29,7 +36,6 @@ export function ProfileScreen({
   const [error, setError] = useState<string | null>(null);
   const [nameError, setNameError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
-  const [saved, setSaved] = useState(false);
   const nameRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -60,7 +66,6 @@ export function ProfileScreen({
     event.preventDefault();
     setError(null);
     setNameError(null);
-    setSaved(false);
 
     const trimmedName = displayName.trim();
     if (!trimmedName) {
@@ -85,6 +90,7 @@ export function ProfileScreen({
       const bad = validateUpload("user_avatar", pendingAvatar.type, pendingAvatar.size);
       if (bad) {
         setError(bad);
+        showToast(bad, "error");
         return;
       }
       avatarUpload = { mimeType: pendingAvatar.type, size: pendingAvatar.size };
@@ -97,7 +103,7 @@ export function ProfileScreen({
       if (avatarUpload !== undefined) body.avatar = avatarUpload === null ? null : avatarUpload;
 
       if (Object.keys(body).length === 0) {
-        setSaved(true);
+        showToast("Profile is already up to date.");
         setPending(false);
         return;
       }
@@ -129,11 +135,12 @@ export function ProfileScreen({
         setAvatarUrl(null);
       }
 
-      setSaved(true);
+      showToast("Profile updated successfully!");
       setPending(false);
       router.refresh();
     } catch (saveErr) {
       setError(saveErr instanceof Error ? saveErr.message : "Could not save changes");
+      showToast(saveErr instanceof Error ? saveErr.message : "Could not save changes", "error");
       setPending(false);
     }
   }
@@ -145,45 +152,37 @@ export function ProfileScreen({
   }
 
   return (
-    <main className="px-5 py-8">
-      <div className="flex items-center gap-3">
+    <main className="px-5 py-8 pb-32">
+      <div className="flex items-center gap-4">
         <Link
           href="/home"
-          className="btn-secondary !min-h-tap !min-w-tap !px-3 !py-3 text-sm font-semibold"
+          className="flex h-10 w-10 items-center justify-center rounded-xl bg-white text-ink-700 shadow-sm ring-1 ring-cream-200 transition-transform active:scale-95"
           aria-label="Back to timeline"
         >
-          ← Back
+          <ChevronLeft className="h-5 w-5" />
         </Link>
-        <h1 className="text-3xl font-extrabold text-ink-900">My profile</h1>
+        <h1 className="text-3xl font-black tracking-tight text-ink-900">Profile</h1>
       </div>
 
-      <form onSubmit={onSubmit} className="mt-8 space-y-6">
-        <section className="rounded-3xl bg-white p-5 shadow-sm ring-1 ring-cream-200">
-          <div className="flex items-start gap-4">
-            {avatarUrl ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img
-                src={avatarUrl}
-                alt="Your profile photo"
-                className="h-24 w-24 rounded-full object-cover ring-2 ring-white"
-              />
-            ) : (
-              <div
-                className="flex h-24 w-24 items-center justify-center rounded-full bg-forest-700 text-3xl font-extrabold text-white"
-                aria-hidden
-              >
-                {displayName.slice(0, 1).toUpperCase()}
-              </div>
-            )}
-            <div className="flex-1 space-y-2">
-              <label className="label !mb-0" htmlFor="profile-avatar">
-                Profile photo
-              </label>
+      <form onSubmit={onSubmit} className="mt-8 space-y-8">
+        <section className="flex flex-col items-center">
+          <div className="relative">
+            <Avatar 
+              src={avatarUrl} 
+              name={displayName} 
+              size="xl" 
+              className="h-32 w-32 ring-4 ring-forest-700/10" 
+            />
+            <label 
+              htmlFor="profile-avatar" 
+              className="absolute -bottom-1 -right-1 flex h-10 w-10 cursor-pointer items-center justify-center rounded-full bg-forest-700 text-white shadow-premium ring-2 ring-white transition-transform hover:scale-105 active:scale-95"
+            >
+              <Camera className="h-5 w-5" />
               <input
                 id="profile-avatar"
                 type="file"
                 accept={IMAGE_MIME_TYPES.join(",")}
-                className="field file:mr-3 file:rounded-xl file:border-0 file:bg-cream-200 file:px-3 file:py-2 file:font-semibold"
+                className="sr-only"
                 onChange={(e) => {
                   const f = e.target.files?.[0] ?? null;
                   if (f) {
@@ -192,26 +191,26 @@ export function ProfileScreen({
                   }
                 }}
               />
-              {(initialProfile.avatarObjectKey || pendingAvatar) ? (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setRemoveAvatar(true);
-                    setPendingAvatar(null);
-                  }}
-                  className="text-base font-semibold text-clay-600 underline"
-                >
-                  Remove picture
-                </button>
-              ) : null}
-            </div>
+            </label>
           </div>
+          {(initialProfile.avatarObjectKey || pendingAvatar) && !removeAvatar && (
+            <button
+              type="button"
+              onClick={() => {
+                setRemoveAvatar(true);
+                setPendingAvatar(null);
+              }}
+              className="mt-4 flex items-center gap-1.5 text-sm font-bold text-clay-600 hover:text-clay-500"
+            >
+              <Trash2 className="h-4 w-4" /> Remove photo
+            </button>
+          )}
         </section>
 
-        <section className="rounded-3xl bg-white p-5 shadow-sm ring-1 ring-cream-200 space-y-5">
-          <h2 className="text-xl font-extrabold text-ink-900">Information</h2>
+        <section className="card-premium p-6 space-y-6">
+          <h2 className="text-xl font-black text-ink-900">Information</h2>
 
-          <div>
+          <div className="space-y-2">
             <label htmlFor="profile-name" className="label">Display name</label>
             <input
               ref={nameRef}
@@ -225,59 +224,64 @@ export function ProfileScreen({
               aria-invalid={!!nameError}
               aria-describedby={nameError ? "profile-name-err" : undefined}
             />
-            {nameError ? (
-              <p id="profile-name-err" className="mt-2 text-base text-clay-600" role="alert">
+            {nameError && (
+              <p id="profile-name-err" className="text-sm font-bold text-clay-600" role="alert">
                 {nameError}
               </p>
-            ) : null}
+            )}
           </div>
 
-          <div>
+          <div className="space-y-2">
             <p className="label">Email</p>
-            <div className="field text-ink-700" aria-label="Account email managed by Supabase Auth">
-              {initialProfile.email ?? "Not set"}
-              <span className="ml-2 text-xs text-ink-500">(managed by sign-in)</span>
+            <div className="field flex items-center justify-between bg-cream-50/50 text-ink-700 opacity-80">
+              <span>{initialProfile.email ?? "Not set"}</span>
+              <span className="text-[10px] font-black uppercase tracking-wider text-ink-500">Managed by Auth</span>
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
-            <div>
+          <div className="grid grid-cols-2 gap-4">
+            <div className="space-y-2">
               <p className="label">Family</p>
-              <div className="field text-ink-700">{initialProfile.familyName}</div>
+              <div className="field bg-cream-50/50 text-ink-700 opacity-80">{initialProfile.familyName}</div>
             </div>
-            <div>
+            <div className="space-y-2">
               <p className="label">Role</p>
-              <div className="field text-ink-700 capitalize">{initialProfile.relationship}</div>
+              <div className="field bg-cream-50/50 text-ink-700 opacity-80 capitalize">{initialProfile.relationship}</div>
             </div>
           </div>
         </section>
 
-        {error ? (
-          <p className="text-lg text-clay-600" role="alert">{error}</p>
-        ) : null}
-        {saved ? (
-          <p className="rounded-2xl bg-forest-50 p-3 text-lg font-semibold text-forest-800" role="status">
-            Saved ✓
-          </p>
-        ) : null}
-
-        <div className="flex flex-col gap-3 sm:flex-row sm:justify-end">
-          <button
-            type="button"
-            onClick={() => void signOut()}
-            className="btn-secondary w-full sm:w-auto"
-          >
-            Sign out
-          </button>
+        <div className="space-y-3">
           <button
             type="submit"
-            className="btn-primary w-full sm:w-auto"
+            className="btn-primary w-full gap-2"
             disabled={pending}
           >
-            {pending ? "Saving…" : "Save changes"}
+            <Save className="h-5 w-5" />
+            {pending ? "Saving..." : "Save changes"}
           </button>
+          
+          <div className="pt-4">
+            <button
+              type="button"
+              onClick={() => void signOut()}
+              className="btn-secondary w-full gap-2 text-clay-600 ring-clay-500/20"
+            >
+              <LogOut className="h-5 w-5" />
+              Sign out
+            </button>
+          </div>
         </div>
       </form>
+
+      {toast && (
+        <Toast 
+          message={toast.message} 
+          type={toast.type} 
+          onClose={hideToast} 
+        />
+      )}
     </main>
   );
 }
+

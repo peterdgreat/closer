@@ -4,9 +4,11 @@ import { FormEvent, useState } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { uploadFilesToR2 } from "@/lib/upload-client";
+import { Toast, useToast } from "@/components/ui/Toast";
 
 export function OnboardingForm() {
   const router = useRouter();
+  const { toast, showToast, hideToast } = useToast();
   const [name, setName] = useState("");
   const [dob, setDob] = useState("");
   const [photo, setPhoto] = useState<File | null>(null);
@@ -28,6 +30,7 @@ export function OnboardingForm() {
     if (createError) {
       setPending(false);
       setError(createError.message);
+      showToast(createError.message, "error");
       return;
     }
 
@@ -35,6 +38,7 @@ export function OnboardingForm() {
     if (!created) {
       setPending(false);
       setError("Could not create family");
+      showToast("Could not create family", "error");
       return;
     }
 
@@ -52,10 +56,12 @@ export function OnboardingForm() {
       } catch (uploadError) {
         setPending(false);
         setError(uploadError instanceof Error ? uploadError.message : "Photo upload failed");
+        showToast(uploadError instanceof Error ? uploadError.message : "Photo upload failed", "error");
         return;
       }
     }
 
+    showToast(`Welcome to ${name.trim()}'s family space!`);
     router.replace("/home");
     router.refresh();
   }
@@ -109,6 +115,14 @@ export function OnboardingForm() {
           {error}
         </p>
       ) : null}
+
+      {toast && (
+        <Toast 
+          message={toast.message} 
+          type={toast.type} 
+          onClose={hideToast} 
+        />
+      )}
     </form>
   );
 }

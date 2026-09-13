@@ -10,9 +10,9 @@ export default async function NewMomentPage() {
 
   return (
     <main className="px-5 py-8">
-      <h1 className="text-3xl font-extrabold text-ink-900">Add a moment</h1>
+      <h1 className="text-3xl font-extrabold text-ink-900">Add a memory</h1>
       <p className="mt-2 text-lg text-ink-700">
-        Share photos or a short video with {family.child.name}&apos;s family.
+        Add photos or a short video to {family.child.name}&apos;s private gallery.
       </p>
       <NewMomentForm
         familyId={family.familyId}

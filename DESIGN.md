@@ -1,0 +1,28 @@
+# Closer V0.1.4 Design Notes
+
+## Memory Lane
+
+The `/home` route remains the authenticated memories entry point, but its visual language is now a chronological journey. `lib/memory-lane.ts` derives chapters from the child's date of birth and each memory's `occurred_at` value:
+
+- `The beginning` for memories on the birth date
+- `First week` and numbered week chapters for early memories
+- Numbered month chapters as the child grows
+
+Chapters are displayed newest first while each chapter's memories remain ordered by `occurred_at`. The subtle rail is decorative; the chapter title, age, and date range provide the accessible chronology.
+
+The sticky period navigator uses the authenticated `/api/moments/periods` endpoint for year/month/count metadata. Selecting a period updates `/home?year=YYYY&month=M`, loads that period if it is outside the current page, and scrolls to its chapter. Intersection observation updates the URL while the user browses manually. Empty months are omitted from the picker.
+
+## Composition
+
+`Timeline` chooses a deterministic composition from chapter size. A single memory receives a full-width frame, two memories use a balanced split, three or more memories use a larger first memory with supporting tiles, and larger chapters continue in a stable three-column layout on desktop. Existing `MomentCard` behavior remains responsible for private media, reactions, comments, edit, and delete actions.
+
+## Viewer
+
+The existing dark media viewer remains the immersive surface. Memory context shows the child, historical age, occurred date, caption, and uploader detail. Reactions and comments remain secondary controls; comments are only expanded when requested.
+
+## Responsive and accessibility decisions
+
+- The rail is understated and does not carry meaning by itself.
+- The child name, age, chapter title, and dates remain real text headings.
+- Existing keyboard focus styles, button semantics, dialog behavior, signed media authorization, and pagination are preserved.
+- Mobile keeps photos wide and chapter metadata compact; desktop gains the larger hero composition.

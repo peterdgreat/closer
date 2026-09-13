@@ -28,10 +28,28 @@ The product principles are:
 4. Family presence rather than social media
 5. Memories should become more valuable over time
 6. Baby/child media must never be publicly accessible by default
-7. Mobile-first UX
-8. Build incrementally and avoid unnecessary complexity
+31. Mobile-first UX with a premium, warm visual direction
+32. Consistent use of polished empty, loading, and error states
+33. Build incrementally and avoid unnecessary complexity
+34. Targeted accessibility (WCAG 2.2 AA) for family members of all ages
 
-Core technology:
+## Design System (V0.1.2)
+
+Closer uses a refined visual system designed to feel like a premium family album rather than a CRUD dashboard.
+
+### Visual Tokens
+- **Palette**: Warm cream (`#FFFbf5`), forest green (`#245540`), and deep ink (`#1C1712`).
+- **Typography**: Nunito (sans) for a soft, readable feel. Display headings use black weights with tight tracking.
+- **Surfaces**: `card-premium` with `4xl` (2rem) rounded corners and subtle `premium` shadows.
+- **Interactions**: Tactile feedback (active scale-95) and smooth transitions.
+
+### UX Patterns
+- **App Shell**: Persistent bottom navigation for quick access to Home, Add Memory (Parents), Family, and Profile.
+- **Memory Presentation**: Media-centric "Moments" that emphasize the child's age at the time of the memory.
+- **Feedback**: Lightweight toasts for success and recoverable error states.
+- **States**: Purpose-built `EmptyState`, `Skeleton`, and `MediaViewer` components.
+
+## Core technology:
 
 * Next.js
 * TypeScript
