@@ -60,7 +60,6 @@ export function InstallCloserPrompt({ childName, mode = "automatic" }: InstallCl
   }, [available, installed, mode, open]);
 
   if (installed) return null;
-  if (mode === "manual" && !available && !isIosSafari()) return null;
   if (confirmed) {
     return <p className="mt-3 flex items-center gap-2 text-sm font-bold text-forest-700"><Check className="h-4 w-4" /> Closer added to your phone.</p>;
   }
@@ -70,8 +69,18 @@ export function InstallCloserPrompt({ childName, mode = "automatic" }: InstallCl
       setShowIosInstructions(true);
       return;
     }
-    const outcome = await promptInstall();
-    if (outcome === "accepted") setConfirmed(true);
+    let outcome: Awaited<ReturnType<typeof promptInstall>>;
+    try {
+      outcome = await promptInstall();
+    } catch {
+      setShowBrowserInstructions(true);
+      return;
+    }
+    if (outcome === "accepted") {
+      setInstalled(true);
+      setOpen(false);
+      setConfirmed(true);
+    }
     if (outcome === "unavailable" && isIosSafari()) setShowIosInstructions(true);
     if (outcome === "unavailable" && !isIosSafari()) setShowBrowserInstructions(true);
   }
@@ -95,6 +104,7 @@ export function InstallCloserPrompt({ childName, mode = "automatic" }: InstallCl
         </div>
         <button type="button" onClick={() => void addCloser()} className="btn-primary mt-4 w-full"><Download className="h-4 w-4" /> Add Closer</button>
         {showIosInstructions ? <InstallInstructions onClose={() => setShowIosInstructions(false)} /> : null}
+        {showBrowserInstructions ? <BrowserInstallInstructions onClose={() => setShowBrowserInstructions(false)} /> : null}
       </div>
     );
   }
@@ -109,6 +119,7 @@ export function InstallCloserPrompt({ childName, mode = "automatic" }: InstallCl
       </div>
       <div className="mt-4 flex gap-2"><button type="button" onClick={() => void addCloser()} className="btn-primary flex-1"><Download className="h-4 w-4" /> Add Closer</button><button type="button" onClick={dismiss} className="btn-secondary">Not now</button></div>
       {showIosInstructions ? <InstallInstructions onClose={() => setShowIosInstructions(false)} /> : null}
+      {showBrowserInstructions ? <BrowserInstallInstructions onClose={() => setShowBrowserInstructions(false)} /> : null}
     </div>
   );
 }
@@ -119,6 +130,18 @@ function InstallInstructions({ onClose }: { onClose: () => void }) {
       <div className="w-full max-w-md rounded-3xl bg-cream-50 p-5 shadow-2xl ring-1 ring-cream-200">
         <div className="flex items-center justify-between"><h2 id="install-instructions-title" className="text-lg font-black text-ink-900">Add Closer to your Home Screen</h2><button type="button" onClick={onClose} className="rounded-lg p-2" aria-label="Close"><X className="h-5 w-5" /></button></div>
         <ol className="mt-5 space-y-4 text-sm font-bold text-ink-700"><li className="flex gap-3"><Share className="h-5 w-5 shrink-0 text-forest-700" />Tap the Share button in Safari.</li><li className="flex gap-3"><Download className="h-5 w-5 shrink-0 text-forest-700" />Choose <strong>Add to Home Screen</strong>.</li><li className="flex gap-3"><Check className="h-5 w-5 shrink-0 text-forest-700" />Tap <strong>Add</strong>.</li></ol>
+        <button type="button" onClick={onClose} className="btn-secondary mt-6 w-full">Done</button>
+      </div>
+    </div>
+  );
+}
+
+function BrowserInstallInstructions({ onClose }: { onClose: () => void }) {
+  return (
+    <div className="fixed inset-0 z-[80] flex items-end bg-ink-900/25 p-4 md:items-center md:justify-center" role="dialog" aria-modal="true" aria-labelledby="browser-install-instructions-title">
+      <div className="w-full max-w-md rounded-3xl bg-cream-50 p-5 shadow-2xl ring-1 ring-cream-200">
+        <div className="flex items-center justify-between"><h2 id="browser-install-instructions-title" className="text-lg font-black text-ink-900">Add Closer to your device</h2><button type="button" onClick={onClose} className="rounded-lg p-2" aria-label="Close"><X className="h-5 w-5" /></button></div>
+        <p className="mt-5 text-sm font-bold leading-relaxed text-ink-700">Open your browser menu and choose <strong>Install Closer</strong> or <strong>Add to Home Screen</strong>.</p>
         <button type="button" onClick={onClose} className="btn-secondary mt-6 w-full">Done</button>
       </div>
     </div>
