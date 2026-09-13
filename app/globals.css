@@ -3,8 +3,17 @@
 @tailwind utilities;
 
 :root {
-  --bg: #f7f1e8;
-  --ink: #1c1712;
+  --closer-terracotta: #B5502E;
+  --closer-terracotta-dark: #8C3B22;
+  --closer-burgundy: #5C2A2A;
+  --closer-taupe: #8C6A4E;
+  --closer-ink: #2A211B;
+  --closer-espresso: #241A15;
+  --closer-cream: #F6EEE3;
+  --closer-sand: #EADBC8;
+  --font-serif: var(--font-fraunces);
+  --bg: var(--closer-cream);
+  --ink: var(--closer-ink);
   color-scheme: light;
 }
 
@@ -18,8 +27,14 @@ body {
   color: var(--ink);
 }
 
+@supports (padding: env(safe-area-inset-top)) {
+  body {
+    padding-top: env(safe-area-inset-top);
+  }
+}
+
 :focus-visible {
-  outline: 3px solid #2f6b4f;
+  outline: 3px solid var(--closer-terracotta);
   outline-offset: 3px;
 }
 
@@ -29,26 +44,57 @@ body {
 
 @layer components {
   .btn {
-    @apply inline-flex min-h-tap min-w-tap items-center justify-center gap-2 rounded-2xl px-5 py-3 text-lg font-semibold transition disabled:cursor-not-allowed disabled:opacity-60;
+    @apply inline-flex min-h-tap min-w-tap items-center justify-center gap-2 rounded-2xl px-5 py-3 text-lg font-bold transition-all active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-60;
   }
 
   .btn-primary {
-    @apply btn bg-forest-700 text-white hover:bg-forest-800;
+    @apply btn bg-terracotta text-white shadow-premium hover:bg-terracotta-dark hover:shadow-premium-hover;
   }
 
   .btn-secondary {
-    @apply btn bg-white text-ink-900 shadow-sm ring-1 ring-cream-200 hover:bg-cream-50;
+    @apply btn bg-white text-ink-900 shadow-sm ring-1 ring-cream-200 hover:bg-cream-50 hover:ring-cream-300;
+  }
+
+  .btn-ghost {
+    @apply btn bg-transparent text-ink-700 hover:bg-cream-100;
   }
 
   .btn-danger {
-    @apply btn bg-white text-clay-600 shadow-sm ring-1 ring-clay-500/30 hover:bg-red-50;
+    @apply btn bg-white text-clay-600 shadow-sm ring-1 ring-clay-500/30 hover:bg-clay-50;
   }
 
   .field {
-    @apply w-full rounded-2xl border border-cream-200 bg-white px-4 py-3 text-lg text-ink-900 placeholder:text-ink-700/50;
+    @apply w-full rounded-2xl border border-cream-200 bg-white px-4 py-3 text-lg text-ink-900 transition-all placeholder:text-ink-500/50 focus:border-terracotta focus:ring-1 focus:ring-terracotta;
   }
 
   .label {
-    @apply mb-1.5 block text-base font-semibold text-ink-900;
+    @apply mb-1.5 block text-base font-bold text-ink-900;
+  }
+
+  .card-premium {
+    @apply overflow-hidden rounded-[2rem] bg-white shadow-premium ring-1 ring-cream-200/50;
+  }
+
+  .text-balance {
+    text-wrap: balance;
   }
 }
+
+@layer utilities {
+  .animate-shimmer {
+    background: linear-gradient(
+      90deg,
+      rgba(237, 228, 214, 0) 0%,
+      rgba(237, 228, 214, 0.4) 50%,
+      rgba(237, 228, 214, 0) 100%
+    );
+    background-size: 200% 100%;
+    animation: shimmer 2s infinite linear;
+  }
+
+  @keyframes shimmer {
+    from { background-position: 200% 0; }
+    to { background-position: -200% 0; }
+  }
+}
+

@@ -1,0 +1,10 @@
+:root {
+  --closer-terracotta: #B5502E;  /* Primary mark color, primary buttons/accents */
+  --closer-terracotta-dark: #8C3B22;  /* Pressed states, dark-mode accents */
+  --closer-burgundy: #5C2A2A;  /* Secondary accent, headings on cream */
+  --closer-taupe: #8C6A4E;  /* Secondary text, muted UI elements */
+  --closer-ink: #2A211B;  /* Primary text on light backgrounds */
+  --closer-espresso: #241A15;  /* App dark-mode background */
+  --closer-cream: #F6EEE3;  /* Primary app background (light mode) */
+  --closer-sand: #EADBC8;  /* Borders, dividers, cards on cream */
+}

@@ -22,12 +22,17 @@ function r2Client(): S3Client {
   });
 }
 
+export { r2Client };
+
 function bucket(): string {
   return requireEnv("R2_BUCKET_NAME");
 }
 
+export { bucket };
+
 export function buildObjectKey(params: {
-  familyId: string;
+  familyId?: string;
+  userId?: string;
   kind: UploadKind;
   mimeType: string;
 }): string {
@@ -36,8 +41,20 @@ export function buildObjectKey(params: {
     throw new Error("Unsupported file type");
   }
   const id = crypto.randomUUID();
-  const folder = params.kind === "child_avatar" ? "avatars" : "moments";
-  return `families/${params.familyId}/${folder}/${id}.${ext}`;
+  switch (params.kind) {
+    case "moment_image":
+      if (!params.familyId) throw new Error("familyId required for moment_image uploads");
+      return `families/${params.familyId}/moments/${id}.${ext}`;
+    case "moment_video":
+      if (!params.familyId) throw new Error("familyId required for moment_video uploads");
+      return `families/${params.familyId}/videos/${id}.${ext}`;
+    case "child_avatar":
+      if (!params.familyId) throw new Error("familyId required for child_avatar uploads");
+      return `families/${params.familyId}/children/${id}.${ext}`;
+    case "user_avatar":
+      if (!params.userId) throw new Error("userId required for user_avatar uploads");
+      return `users/${params.userId}/avatars/${id}.${ext}`;
+  }
 }
 
 function stripChecksumParams(url: string): string {

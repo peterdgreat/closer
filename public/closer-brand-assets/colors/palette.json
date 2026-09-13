@@ -1,0 +1,42 @@
+[
+  {
+    "name": "Terracotta (Primary)",
+    "hex": "#B5502E",
+    "use": "Primary mark color, primary buttons/accents"
+  },
+  {
+    "name": "Terracotta Dark",
+    "hex": "#8C3B22",
+    "use": "Pressed states, dark-mode accents"
+  },
+  {
+    "name": "Burgundy",
+    "hex": "#5C2A2A",
+    "use": "Secondary accent, headings on cream"
+  },
+  {
+    "name": "Warm Taupe",
+    "hex": "#8C6A4E",
+    "use": "Secondary text, muted UI elements"
+  },
+  {
+    "name": "Ink (Espresso text)",
+    "hex": "#2A211B",
+    "use": "Primary text on light backgrounds"
+  },
+  {
+    "name": "Espresso (Dark bg)",
+    "hex": "#241A15",
+    "use": "App dark-mode background"
+  },
+  {
+    "name": "Cream",
+    "hex": "#F6EEE3",
+    "use": "Primary app background (light mode)"
+  },
+  {
+    "name": "Sand",
+    "hex": "#EADBC8",
+    "use": "Borders, dividers, cards on cream"
+  }
+]

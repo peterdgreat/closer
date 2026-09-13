@@ -20,6 +20,9 @@ export default async function InvitePage({ params }: { params: Promise<{ token: 
   const preview = (Array.isArray(data) ? data[0] : data) as Preview | null;
 
   if (error || !preview) {
+    if (error) {
+      console.error("Failed to preview invite", { token, error });
+    }
     return (
       <InviteExpired
         title="This invitation isn't valid"
@@ -50,16 +53,39 @@ export default async function InvitePage({ params }: { params: Promise<{ token: 
   const relationship = relationshipLabel(preview.intended_relationship);
 
   return (
-    <main className="mx-auto flex min-h-dvh max-w-lg flex-col justify-center px-6 py-12">
-      <p className="text-sm font-semibold uppercase tracking-wide text-forest-700">Closer</p>
-      <h1 className="mt-3 text-4xl font-extrabold leading-tight text-ink-900">
-        {childName ? `Join ${childName}'s family` : "Join this family"}
-      </h1>
-      <p className="mt-4 text-xl leading-relaxed text-ink-700">
-        {preview.inviter_name} invited you as <strong>{relationship}</strong>. This is a private
-        family space. Only invited people can see photos and videos.
-      </p>
-      <InviteAccept token={token} />
+    <main className="mx-auto flex min-h-dvh max-w-lg flex-col justify-center bg-cream-50 px-8 py-12">
+      <div className="flex flex-col items-center text-center">
+        <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-forest-700 text-white shadow-premium ring-4 ring-forest-700/10">
+          <span className="text-3xl font-black">C</span>
+        </div>
+        
+        <h1 className="mt-8 text-balance text-4xl font-black leading-tight tracking-tight text-ink-900">
+          {childName ? `Join ${childName}'s family space` : "Join this family space"}
+        </h1>
+        
+        <div className="mt-6 space-y-4">
+          <p className="text-balance text-xl font-bold leading-relaxed text-ink-900">
+            {preview.inviter_name} invited you as <strong>{relationship}</strong>.
+          </p>
+          <p className="text-balance text-lg leading-relaxed text-ink-700">
+            Closer is a private place for your family to share {childName ? `${childName}'s` : "your family's"} photos, videos and memories.
+          </p>
+        </div>
+
+        <div className="mt-10 w-full rounded-[2rem] bg-white p-6 shadow-premium ring-1 ring-cream-200/50">
+          <InviteAccept token={token} childName={childName} />
+          
+          <div className="mt-6 border-t border-cream-100 pt-6">
+            <p className="text-xs font-bold uppercase tracking-widest text-ink-500">
+              Private & Secure
+            </p>
+            <p className="mt-2 text-sm text-ink-700">
+              Only invited family members can see these memories. Your data is private and never sold.
+            </p>
+          </div>
+        </div>
+      </div>
     </main>
   );
 }
+
