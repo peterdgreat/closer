@@ -18,6 +18,7 @@
     "@aws-sdk/s3-request-presigner": "^3.758.0",
     "@supabase/ssr": "^0.12.5",
     "@supabase/supabase-js": "^2.49.4",
+    "@vercel/analytics": "^2.0.1",
     "caniuse-lite": "^1.0.30001810",
     "clsx": "^2.1.1",
     "lucide-react": "^1.41.0",
