@@ -183,6 +183,8 @@ export type Database = {
           byte_size: number;
           sort_order: number;
           created_at: string;
+          content_hash: string | null;
+          hash_algorithm: string | null;
         };
         Insert: {
           moment_id: string;
@@ -192,11 +194,15 @@ export type Database = {
           mime_type: string;
           byte_size: number;
           sort_order?: number;
+          content_hash?: string | null;
+          hash_algorithm?: string | null;
         };
         Update: {
           mime_type?: string;
           byte_size?: number;
           sort_order?: number;
+          content_hash?: string | null;
+          hash_algorithm?: string | null;
         };
         Relationships: [];
       };

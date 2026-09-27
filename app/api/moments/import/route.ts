@@ -14,6 +14,8 @@ const itemSchema = z.object({
   kind: z.enum(["moment_image", "moment_video"]),
   mimeType: z.string(),
   size: z.number().int().positive(),
+  contentHash: z.string().regex(/^[0-9a-f]{64}$/),
+  hashAlgorithm: z.literal("sha256"),
   authorization: z.string().min(20).max(200),
 });
 
@@ -44,6 +46,11 @@ async function cleanupUnattachedObjects(
 function importMigrationMissing(error: { code?: string; message?: string }): boolean {
   return (error.code === "42703" || error.code === "PGRST204")
     && (error.message ?? "").includes("import_id");
+}
+
+function fingerprintMigrationMissing(error: { code?: string; message?: string }): boolean {
+  return (error.code === "42703" || error.code === "PGRST204")
+    && (error.message ?? "").includes("content_hash");
 }
 
 const MIGRATION_REQUIRED =
@@ -88,6 +95,8 @@ export async function POST(request: Request) {
       objectKey: item.objectKey,
       mimeType: item.mimeType,
       size: item.size,
+      contentHash: item.contentHash,
+      hashAlgorithm: item.hashAlgorithm,
     }, item.authorization, requireEnv("R2_SECRET_ACCESS_KEY"));
     if (!authorized) return Response.json({ error: "This upload is not authorized for the selected memory" }, { status: 403 });
   }
@@ -160,11 +169,16 @@ export async function POST(request: Request) {
     mime_type: item.mimeType,
     byte_size: item.size,
     sort_order: index,
+    content_hash: item.contentHash,
+    hash_algorithm: item.hashAlgorithm,
   })));
 
   if (mediaError) {
     await supabase.from("moments").delete().eq("id", moment.id);
     await cleanupUnattachedObjects(supabase, familyId, objectKeys);
+    if (fingerprintMigrationMissing(mediaError)) {
+      return Response.json({ error: "Exact duplicate protection needs supabase/migrations/0007_media_content_hash.sql applied." }, { status: 503 });
+    }
     return Response.json({ error: mediaError.message }, { status: 400 });
   }
 

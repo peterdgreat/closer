@@ -5,6 +5,7 @@ import {
   VIDEO_MIME_TYPES,
   validateUpload,
 } from "./media";
+import { hashFileSha256 } from "./content-hash";
 
 export type CaptureSource = "exif" | "file" | "today";
 
@@ -13,7 +14,11 @@ export type ImportItem = {
   file: File;
   occurredAt: Date;
   captureSource: CaptureSource;
-  duplicate: boolean;
+  contentHash: string;
+  duplicateKind?: "batch" | "archive";
+  duplicateMomentId?: string;
+  include: boolean;
+  archiveChecked: boolean;
   existingDate?: string;
 };
 
@@ -27,6 +32,27 @@ export type ImportAnalysis = {
   items: ImportItem[];
   unsupported: { file: File; reason: string }[];
 };
+
+export type ExistingFingerprintMatch = { occurredAt: string; momentId: string };
+
+export function markArchiveDuplicates(
+  items: ImportItem[],
+  matches: Record<string, ExistingFingerprintMatch>,
+): ImportItem[] {
+  return items.map((item) => {
+    const match = matches[item.contentHash];
+    return match
+      ? {
+        ...item,
+        duplicateKind: "archive",
+        duplicateMomentId: match.momentId,
+        existingDate: match.occurredAt,
+        include: false,
+        archiveChecked: true,
+      }
+        : { ...item, archiveChecked: true };
+  });
+}
 
 const GROUP_GAP_MS = 90 * 60 * 1000;
 
@@ -82,6 +108,7 @@ async function captureDate(file: File, fallbackNow: Date): Promise<{ date: Date;
 export async function analyzeSelectedFiles(
   files: File[],
   fallbackNow = new Date(),
+  onHashProgress?: (completed: number, total: number) => void,
 ): Promise<ImportAnalysis> {
   const supported: File[] = [];
   const unsupported: ImportAnalysis["unsupported"] = [];
@@ -110,22 +137,25 @@ export async function analyzeSelectedFiles(
         file,
         occurredAt: captured.date,
         captureSource: captured.source,
-        duplicate: false,
+        contentHash: "",
+        include: true,
+        archiveChecked: false,
       } satisfies ImportItem;
     }));
     items.push(...chunk);
   }
 
-  const seen = new Set<string>();
-  for (const item of items) {
-    const signature = [
-      item.file.type,
-      item.file.size,
-      item.file.lastModified,
-      item.occurredAt.getTime(),
-    ].join(":");
-    if (seen.has(signature)) item.duplicate = true;
-    else seen.add(signature);
+  const firstByHash = new Set<string>();
+  for (let index = 0; index < items.length; index += 1) {
+    const item = items[index];
+    item.contentHash = await hashFileSha256(item.file);
+    if (firstByHash.has(item.contentHash)) {
+      item.duplicateKind = "batch";
+      item.include = false;
+    } else {
+      firstByHash.add(item.contentHash);
+    }
+    onHashProgress?.(index + 1, items.length);
   }
 
   return { items, unsupported };

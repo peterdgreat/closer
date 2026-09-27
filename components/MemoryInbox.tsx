@@ -4,10 +4,10 @@ import Link from "next/link";
 import Image from "next/image";
 import { useEffect, useMemo, useState, type ChangeEvent } from "react";
 import { ArrowLeft, CalendarDays, Combine, Images, Plus, Split, Trash2, Video } from "lucide-react";
-import { analyzeSelectedFiles, groupImportItems, type ImportGroup } from "@/lib/memory-import";
+import { analyzeSelectedFiles, groupImportItems, markArchiveDuplicates, type ImportGroup } from "@/lib/memory-import";
 import { IMAGE_MIME_TYPES, VIDEO_MIME_TYPES } from "@/lib/media";
 import { useMemoryUploadQueue, type QueueGroupInput } from "@/components/MemoryUploadQueue";
-import { fetchApi } from "@/lib/api-client";
+import { checkExactDuplicates } from "@/lib/upload-client";
 import { occurredAtValidationMessage, validateOccurredAt } from "@/lib/age";
 
 type ReviewGroup = ImportGroup & { caption: string };
@@ -45,6 +45,9 @@ export function MemoryInbox({
   const [groups, setGroups] = useState<ReviewGroup[]>([]);
   const [unsupported, setUnsupported] = useState<{ file: File; reason: string }[]>([]);
   const [analyzing, setAnalyzing] = useState(false);
+  const [hashProgress, setHashProgress] = useState<{ completed: number; total: number } | null>(null);
+  const [archiveCheckFailed, setArchiveCheckFailed] = useState(false);
+  const [continueWithoutCheck, setContinueWithoutCheck] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [added, setAdded] = useState(false);
   const previews = useMemo(() => {
@@ -68,34 +71,69 @@ export function MemoryInbox({
     setAnalyzing(true);
     setError(null);
     setAdded(false);
+    setContinueWithoutCheck(false);
     try {
-      const analysis = await analyzeSelectedFiles(files);
-      const duplicateCheck = analysis.items.length > 0
-        ? await fetchApi<{ matches: { index: number; occurredAt: string }[] }>("/api/moments/import/duplicates", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            familyId,
-            childId,
-            items: analysis.items.map((item) => ({ size: item.file.size, mimeType: item.file.type, occurredAt: item.occurredAt.toISOString() })),
-          }),
-        }, "Could not check previous imports").catch(() => ({ matches: [] }))
-        : { matches: [] };
-      for (const match of duplicateCheck.matches) {
-        const item = analysis.items[match.index];
-        if (item) {
-          item.duplicate = true;
-          item.existingDate = match.occurredAt;
+      const analysis = await analyzeSelectedFiles(files, new Date(), (completed, total) => {
+        setHashProgress({ completed, total });
+      });
+      const hashesAlreadySelected = new Set(groups.flatMap((group) => group.items.map((item) => item.contentHash)));
+      for (const item of analysis.items) {
+        if (hashesAlreadySelected.has(item.contentHash)) {
+          item.duplicateKind = "batch";
+          item.include = false;
+        } else {
+          hashesAlreadySelected.add(item.contentHash);
         }
       }
       setUnsupported((current) => [...current, ...analysis.unsupported]);
       const proposed = groupImportItems(analysis.items).map((group) => ({ ...group, caption: "" }));
       setGroups((current) => [...current, ...proposed]);
+      await checkArchive(proposed.flatMap((group) => group.items));
     } catch {
       setError("We couldn't read those files. Please choose them again.");
     } finally {
       setAnalyzing(false);
+      setHashProgress(null);
     }
+  }
+
+  async function checkArchive(items: ImportGroup["items"]) {
+    if (items.length === 0) return;
+    try {
+      const matches = await checkExactDuplicates({
+        familyId,
+        childId,
+        hashes: items.map((item) => item.contentHash),
+      });
+      setGroups((current) => current.map((group) => ({
+        ...group,
+        items: markArchiveDuplicates(group.items, matches),
+      })));
+      const uncheckedExisting = groups.some((group) => group.items.some(
+        (item) => !item.archiveChecked && !items.some((checked) => checked.id === item.id),
+      ));
+      setArchiveCheckFailed(uncheckedExisting);
+      if (!uncheckedExisting) setError(null);
+    } catch {
+      setArchiveCheckFailed(true);
+      setError("We couldn't check for previously added memories.");
+    }
+  }
+
+  async function retryArchiveCheck() {
+    setAnalyzing(true);
+    try {
+      await checkArchive(groups.flatMap((group) => group.items));
+    } finally {
+      setAnalyzing(false);
+    }
+  }
+
+  function setIncluded(groupId: string, itemId: string, include: boolean) {
+    updateGroup(groupId, (group) => ({
+      ...group,
+      items: group.items.map((item) => item.id === itemId ? { ...item, include } : item),
+    }));
   }
 
   function updateGroup(groupId: string, update: (group: ReviewGroup) => ReviewGroup) {
@@ -139,7 +177,9 @@ export function MemoryInbox({
   }
 
   function addToLane() {
-    const queueGroups: QueueGroupInput[] = groups.map((group) => {
+    const hasUnchecked = groups.some((group) => group.items.some((item) => item.include && !item.archiveChecked));
+    if (analyzing || (archiveCheckFailed || hasUnchecked) && !continueWithoutCheck) return;
+    const queueGroups: QueueGroupInput[] = groups.filter((group) => group.items.some((item) => item.include)).map((group) => {
       const date = dateValue(group.occurredAt);
       const time = date === dateValue(new Date())
         ? timeValue(new Date())
@@ -149,9 +189,9 @@ export function MemoryInbox({
       return {
         occurredAt: dateFromInputs(date, time),
         caption: group.caption.trim() || undefined,
-        items: group.items.map((item) => ({ id: item.id, file: item.file })),
+        items: group.items.filter((item) => item.include).map((item) => ({ id: item.id, file: item.file, contentHash: item.contentHash })),
       };
-    });
+    }).filter((group) => group.items.length > 0);
     if (!queueGroups.length) return;
     const invalidDate = queueGroups.find(({ occurredAt }) => !validateOccurredAt({
       occurredAt,
@@ -188,7 +228,7 @@ export function MemoryInbox({
       {groups.length === 0 && !added && (
         <label className="mt-6 flex min-h-16 cursor-pointer items-center justify-center gap-3 rounded-xl bg-forest-700 px-5 text-base font-extrabold text-white shadow-sm hover:bg-forest-800 focus-within:outline focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-forest-700">
           <Images className="h-5 w-5" />
-          {analyzing ? "Looking at your selections..." : "Choose from Photos"}
+          {analyzing ? hashProgress ? `Checking for duplicates... ${hashProgress.completed} of ${hashProgress.total} checked` : "Looking at your selections..." : "Choose from Photos"}
           <input type="file" accept={[...IMAGE_MIME_TYPES, ...VIDEO_MIME_TYPES].join(",")} multiple className="sr-only" onChange={onSelect} disabled={analyzing} />
         </label>
       )}
@@ -210,7 +250,20 @@ export function MemoryInbox({
               <input type="file" accept={[...IMAGE_MIME_TYPES, ...VIDEO_MIME_TYPES].join(",")} multiple className="sr-only" onChange={onSelect} disabled={analyzing} />
             </label>
           </div>
-          <p className="mt-1 text-sm text-ink-600">{groups.length} {groups.length === 1 ? "memory" : "memories"} · {itemCount} selected</p>
+          <p className="mt-1 text-sm text-ink-600">
+            {itemCount} selected · {groups.reduce((count, group) => count + group.items.filter((item) => item.include).length, 0)} new · {groups.reduce((count, group) => count + group.items.filter((item) => item.duplicateKind && !item.include).length, 0)} exact duplicates skipped
+          </p>
+          {analyzing && hashProgress && <p className="mt-2 text-sm font-bold text-forest-800" role="status">Checking for exact duplicates... {hashProgress.completed} of {hashProgress.total} checked</p>}
+          {continueWithoutCheck && !archiveCheckFailed && <p className="mt-2 text-sm font-semibold text-clay-700" role="status">Archive duplicate checking was skipped. Previously added files may be uploaded again.</p>}
+          {archiveCheckFailed && (
+            <div className="mt-3 border-l-4 border-clay-500 bg-clay-50 px-4 py-3" role="alert">
+              <p className="text-sm font-bold text-ink-900">We couldn&apos;t check for previously added memories.</p>
+              <div className="mt-2 flex flex-wrap gap-2">
+                <button type="button" onClick={retryArchiveCheck} className="min-h-11 rounded-lg px-3 text-sm font-bold text-forest-800 hover:bg-white">Try again</button>
+                <button type="button" onClick={() => { setArchiveCheckFailed(false); setContinueWithoutCheck(true); setError(null); }} className="min-h-11 rounded-lg px-3 text-sm font-bold text-ink-700 hover:bg-white">Continue without checking</button>
+              </div>
+            </div>
+          )}
 
           <div className="mt-4 space-y-5">
             {groups.map((group, index) => (
@@ -218,7 +271,7 @@ export function MemoryInbox({
                 <div className="flex flex-wrap items-end gap-3">
                   <div className="min-w-[9rem] flex-1">
                     <h3 id={`group-heading-${group.id}`} className="text-xs font-extrabold uppercase tracking-wider text-forest-800">{new Intl.DateTimeFormat(undefined, { month: "long", day: "numeric", year: "numeric" }).format(group.occurredAt)}</h3>
-                    <p className="mt-1 text-xs text-ink-600">{group.items.length} {group.items.length === 1 ? "item" : "items"} · {group.items.some((item) => item.captureSource === "exif") ? "date from photo details" : "date suggested from file details"}</p>
+                    <p className="mt-1 text-xs text-ink-600">{group.items.filter((item) => item.include).length} new of {group.items.length} items · {group.items.some((item) => item.captureSource === "exif") ? "date from photo details" : "date suggested from file details"}</p>
                   </div>
                   <label className="flex items-center gap-2 text-xs font-bold text-ink-700">
                     <CalendarDays className="h-4 w-4" />Date
@@ -238,10 +291,20 @@ export function MemoryInbox({
                     <div key={item.id} className="relative aspect-square overflow-hidden rounded-lg bg-cream-100">
                       {previews.has(item.id) ? <Image src={previews.get(item.id)!} alt="Selected photo" fill unoptimized sizes="(max-width: 640px) 33vw, 25vw" className="object-cover" /> : <div className="flex h-full flex-col items-center justify-center gap-1 text-forest-800"><Video className="h-6 w-6" /><span className="text-xs font-bold">Video</span></div>}
                       <button type="button" onClick={() => removeItem(group.id, item.id)} aria-label={`Remove selected ${kindName(item.file)}`} className="absolute right-1 top-1 flex h-11 w-11 items-center justify-center rounded-full bg-ink-900/75 text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-white"><Trash2 className="h-4 w-4" /></button>
-                      {item.duplicate && <span className="absolute bottom-1 left-1 rounded bg-white/95 px-2 py-1 text-[10px] font-bold text-ink-900">{item.existingDate ? `Already added ${new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" }).format(new Date(item.existingDate))}` : "Possible duplicate"}</span>}
+                      {item.duplicateKind && <span className="absolute inset-x-1 bottom-1 rounded bg-white/95 px-2 py-1 text-center text-[10px] font-bold text-ink-900">{item.duplicateKind === "batch" ? "Duplicate in this selection" : `Already in Memory Lane · ${new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", year: "numeric" }).format(new Date(item.existingDate!))}`}</span>}
                     </div>
                   ))}
                 </div>
+                {group.items.filter((item) => item.duplicateKind).map((item) => (
+                  <div key={`${item.id}-duplicate-controls`} className="mt-2 flex flex-wrap items-center gap-2 border-l-2 border-cream-300 pl-3 text-sm">
+                    <span className="font-semibold text-ink-700">{item.duplicateKind === "batch" ? "This file also appears in your selection." : "This exact file is already in this child’s Memory Lane."}</span>
+                    {item.duplicateKind === "archive" && item.existingDate && (
+                      <Link href={`/home?year=${new Date(item.existingDate).getUTCFullYear()}&month=${new Date(item.existingDate).getUTCMonth() + 1}`} className="inline-flex min-h-11 items-center font-bold text-forest-800">View existing month</Link>
+                    )}
+                    <button type="button" onClick={() => setIncluded(group.id, item.id, !item.include)} aria-label={item.include ? "Skip this exact duplicate" : "Add this duplicate anyway"} className="min-h-11 rounded-lg border border-cream-300 px-3 font-bold text-forest-800 hover:bg-forest-50">{item.include ? "Skip" : "Add anyway"}</button>
+                    <span className="text-xs font-bold text-ink-500">{item.include ? "Will be added" : "Skipped"}</span>
+                  </div>
+                ))}
                 <label className="mt-3 block text-xs font-bold text-ink-700">
                   Optional caption
                   <input type="text" maxLength={500} value={group.caption} onChange={(event) => updateGroup(group.id, (current) => ({ ...current, caption: event.target.value }))} placeholder="Add a little context" className="mt-1 min-h-11 w-full rounded-lg border border-cream-300 bg-white px-3 text-sm" />
@@ -254,7 +317,7 @@ export function MemoryInbox({
             ))}
           </div>
 
-          <button type="button" onClick={addToLane} className="mt-6 flex min-h-14 w-full items-center justify-center rounded-xl bg-forest-700 px-5 text-base font-extrabold text-white shadow-sm hover:bg-forest-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-forest-700">Add {groups.length === 1 ? "memory" : "all to Memory Lane"}</button>
+          <button type="button" onClick={addToLane} disabled={analyzing || ((archiveCheckFailed || groups.some((group) => group.items.some((item) => item.include && !item.archiveChecked))) && !continueWithoutCheck) || groups.every((group) => group.items.every((item) => !item.include))} className="mt-6 flex min-h-14 w-full items-center justify-center rounded-xl bg-forest-700 px-5 text-base font-extrabold text-white shadow-sm hover:bg-forest-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-forest-700 disabled:cursor-not-allowed disabled:opacity-50">{analyzing ? "Checking selected files..." : `Add ${groups.reduce((count, group) => count + group.items.filter((item) => item.include).length, 0)} new items to Memory Lane`}</button>
           <p className="mt-3 text-center text-xs leading-5 text-ink-500">Uploads continue while you use Closer. Keep the app open until they finish; closing it may interrupt them.</p>
         </>
       )}

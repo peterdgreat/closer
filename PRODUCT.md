@@ -84,3 +84,7 @@ Every new version must be backwards compatible with the functionality delivered 
 V0.2 extends the existing Add Memory flow with a parent-controlled Memory Inbox. Parents can select multiple supported photos and videos, review deterministic date-based groups, correct dates, remove items, and add the groups to Memory Lane. Existing individual memory creation remains available.
 
 The inbox never scans the camera roll or uploads unselected media. It does not use AI, face recognition, public media URLs, or automatic backup. See [ARCHITECTURE.md](ARCHITECTURE.md) for metadata precedence, grouping, queue behavior, and known browser limitations.
+
+### V0.2.2 — Duplicate Memory Protection
+
+Memory Inbox and individual Add Memory check exact SHA-256 fingerprints before upload. Duplicates within the selection and matches already fingerprinted in the active child's private Memory Lane are skipped by default, with an explicit Add anyway choice. This is exact-byte matching only; altered or visually similar copies are not guaranteed to match.

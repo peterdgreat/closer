@@ -15,6 +15,8 @@ const bodySchema = z.object({
   kind: z.enum(["moment_image", "moment_video"]),
   mimeType: z.string(),
   size: z.number().int().positive(),
+  contentHash: z.string().regex(/^[0-9a-f]{64}$/),
+  hashAlgorithm: z.literal("sha256"),
 });
 
 export async function POST(request: Request) {
@@ -24,7 +26,7 @@ export async function POST(request: Request) {
 
   const parsed = await parseJson(request, bodySchema);
   if ("response" in parsed) return parsed.response;
-  const { importId, familyId, childId, kind, mimeType, size } = parsed.data;
+  const { importId, familyId, childId, kind, mimeType, size, contentHash, hashAlgorithm } = parsed.data;
 
   const { data: parent } = await supabase.rpc("is_family_parent", { p_family_id: familyId });
   if (!parent) return Response.json({ error: "Only parents can add memories" }, { status: 403 });
@@ -40,7 +42,7 @@ export async function POST(request: Request) {
   if (problem) return Response.json({ error: problem }, { status: 400 });
 
   const objectKey = buildObjectKey({ familyId, kind, mimeType });
-  const authorization = createUploadAuthorization({ importId, familyId, objectKey, mimeType, size }, requireEnv("R2_SECRET_ACCESS_KEY"));
+  const authorization = createUploadAuthorization({ importId, familyId, objectKey, mimeType, size, contentHash, hashAlgorithm }, requireEnv("R2_SECRET_ACCESS_KEY"));
   const uploadUrl = await signUploadUrl(objectKey, mimeType);
-  return Response.json({ upload: { importId, familyId, objectKey, mimeType, size, kind, uploadUrl, authorization } });
+  return Response.json({ upload: { importId, familyId, objectKey, mimeType, size, kind, contentHash, hashAlgorithm, uploadUrl, authorization } });
 }

@@ -15,6 +15,12 @@ Existing RLS remains enabled for moments and media. Parents may create moments i
 
 Per-object upload authorizations are HMAC-signed with the existing server-only R2 secret and verified before finalization. These short payloads are not database rows; the database continues to store only successfully finalized moments and media.
 
+## Migration 0007: exact content fingerprints
+
+`supabase/migrations/0007_media_content_hash.sql` additively adds nullable `media.content_hash` (64 lowercase hexadecimal SHA-256 characters) and nullable `media.hash_algorithm` (`sha256`), with checks requiring both fields to be null or both valid. Existing production media remains null. The partial index `media_family_content_hash_idx` covers `(family_id, content_hash)` only when a hash exists. There is deliberately no unique constraint, global or scoped; exact media may be intentionally reused in another moment or child's lane.
+
+New bulk and individual Add Memory flows compute SHA-256 before upload and finalize new media with the fingerprint only after successful R2 transfer. Duplicate queries first scope to the authenticated family, then resolve matching moments for the requested child; RLS stays enabled and no service-role client is used. Hashes are not returned to the UI or placed in URLs. Existing unhashed media cannot be confirmed as duplicates until an optional backfill is designed and run; no backfill is included or performed.
+
 No upload-batch/job table or duplicate-fingerprint table is added. Transient file-backed job state stays client-side because this PWA cannot guarantee durable access to selected file bytes after browser closure. Local storage records only a pending count and timestamp for interruption messaging.
 
-Apply with the normal migration process (`npx supabase db push`) after configuring a development Supabase project. This environment has not applied the migration or tested production RLS/data behavior; perform that development-database check before deployment.
+Apply migration 0007 to development/staging before testing the feature. Because this repository's CLI migration history has previously differed from remote timestamped history, verify the exact target and pending migration list before using `db push`; applying this file's additive SQL through the correct project's SQL Editor is an alternative. Do not repair or rewrite remote migration history solely to apply this migration. This environment has not applied 0007 or tested production RLS/data behavior; verify against development/staging before deployment.

@@ -8,7 +8,7 @@ import { signAndUploadMomentFile, type SignedMomentUpload } from "@/lib/upload-c
 import { IMAGE_MIME_TYPES } from "@/lib/media";
 
 type JobStatus = "queued" | "uploading" | "completed" | "failed";
-type QueueItemInput = { id: string; file: File };
+type QueueItemInput = { id: string; file: File; contentHash: string };
 export type QueueGroupInput = {
   occurredAt: Date;
   caption?: string;
@@ -134,6 +134,7 @@ export function MemoryUploadQueueProvider({ children }: { children: ReactNode })
               familyId: job.familyId,
               childId: job.childId,
               file: item.file,
+              contentHash: item.contentHash,
               kind: item.kind,
               onSigned: (signed) => updateJob(id, (current) => ({
                 ...current,
@@ -163,10 +164,18 @@ export function MemoryUploadQueueProvider({ children }: { children: ReactNode })
       }
 
       job = jobsRef.current.find((entry) => entry.id === id)!;
-      const readyItems = job.items.map(({ uploaded: result, kind, file }) => {
+      const readyItems = job.items.map(({ uploaded: result, kind, file, contentHash }) => {
         if (!result) throw new Error("Couldn't prepare this memory.");
         if (!result.authorization) throw new Error("Couldn't verify this memory upload.");
-        return { objectKey: result.objectKey, kind, mimeType: file.type, size: file.size, authorization: result.authorization };
+        return {
+          objectKey: result.objectKey,
+          kind,
+          mimeType: file.type,
+          size: file.size,
+          contentHash,
+          hashAlgorithm: "sha256" as const,
+          authorization: result.authorization,
+        };
       });
       finalizing = true;
       await fetchApi<{ momentId: string }>("/api/moments/import", {
@@ -280,7 +289,7 @@ function MemoryUploadIndicator() {
     >
       {failed.length > 0 ? <CircleAlert className="h-4 w-4 text-clay-700" /> : <ArrowUp className="h-4 w-4 text-forest-700" />}
       <span>{failed.length > 0 ? "Memories need attention" : "Adding memories"}</span>
-      <span className="text-ink-500">{completed} added · {active.length + failed.length} left</span>
+      <span className="text-ink-500">{completed} added · {active.length + failed.length} memories left</span>
     </button>
   );
 }
@@ -290,6 +299,8 @@ function MemoryUploadQueueSurface() {
   const [open, setOpen] = useState(false);
   const [offline, setOffline] = useState(false);
   const active = jobs.filter((job) => job.status === "queued" || job.status === "uploading");
+  const uploading = jobs.filter((job) => job.status === "uploading").length;
+  const waiting = jobs.filter((job) => job.status === "queued").length;
   const failed = jobs.filter((job) => job.status === "failed");
 
   useEffect(() => {
@@ -318,7 +329,9 @@ function MemoryUploadQueueSurface() {
         <button type="button" onClick={() => setOpen(false)} className="flex h-11 w-11 items-center justify-center rounded-lg text-ink-600 hover:bg-cream-100" aria-label="Close upload progress"><X className="h-5 w-5" /></button>
       </div>
       <p className="mt-1 text-sm text-ink-600" role="status">
-        {offline ? "Upload paused · Waiting for connection" : `${jobs.filter((job) => job.status === "completed").length} added · ${active.length} in progress · ${failed.length} need attention`}
+        {offline
+          ? "Upload paused · Waiting for connection"
+          : `${jobs.filter((job) => job.status === "completed").length} memories added · ${uploading} uploading · ${waiting} waiting · ${failed.length} need attention`}
       </p>
       {recoveredCount !== null && recoveredCount > 0 && (
         <div className="mt-3 border-l-4 border-clay-500 bg-clay-50 px-3 py-3 text-sm text-ink-800" role="alert">

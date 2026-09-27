@@ -1,6 +1,34 @@
 import { UploadKind } from "@/lib/media";
 import { fetchApi } from "@/lib/api-client";
 
+export type ExistingExactDuplicate = { occurredAt: string; momentId: string };
+
+export async function checkExactDuplicates(params: {
+  familyId: string;
+  childId: string;
+  hashes: string[];
+}): Promise<Record<string, ExistingExactDuplicate>> {
+  const uniqueHashes = [...new Set(params.hashes)];
+  const matches: Record<string, ExistingExactDuplicate> = {};
+  for (let index = 0; index < uniqueHashes.length; index += 200) {
+    const payload = await fetchApi<{ matches: Record<string, ExistingExactDuplicate> }>(
+      "/api/moments/import/duplicates",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          familyId: params.familyId,
+          childId: params.childId,
+          hashes: uniqueHashes.slice(index, index + 200),
+        }),
+      },
+      "Could not check previous memories",
+    );
+    Object.assign(matches, payload.matches);
+  }
+  return matches;
+}
+
 type SignResponse = {
   uploads: {
     objectKey: string;
@@ -9,6 +37,8 @@ type SignResponse = {
     size: number;
     kind: UploadKind;
     authorization?: string;
+    contentHash?: string;
+    hashAlgorithm?: "sha256";
   }[];
   error?: string;
 };
@@ -20,6 +50,7 @@ export async function signAndUploadMomentFile(params: {
   familyId: string;
   childId: string;
   file: File;
+  contentHash: string;
   kind: "moment_image" | "moment_video";
   onProgress?: (percent: number) => void;
   onSigned?: (upload: SignedMomentUpload) => void;
@@ -37,6 +68,8 @@ export async function signAndUploadMomentFile(params: {
       kind: params.kind,
       mimeType: params.file.type,
       size: params.file.size,
+      contentHash: params.contentHash,
+      hashAlgorithm: "sha256",
     }),
   }, "Could not prepare this memory");
   const signed = payload.upload;
@@ -67,6 +100,8 @@ export async function signAndUploadMomentFile(params: {
     size: signed.size,
     kind: signed.kind,
     authorization: signed.authorization,
+    contentHash: params.contentHash,
+    hashAlgorithm: "sha256",
   };
 }
 

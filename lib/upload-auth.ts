@@ -6,6 +6,8 @@ export type UploadAuthorizationPayload = {
   objectKey: string;
   mimeType: string;
   size: number;
+  contentHash: string;
+  hashAlgorithm: "sha256";
 };
 
 function serialized(payload: UploadAuthorizationPayload): string {
@@ -15,6 +17,8 @@ function serialized(payload: UploadAuthorizationPayload): string {
     payload.objectKey,
     payload.mimeType,
     payload.size,
+    payload.contentHash,
+    payload.hashAlgorithm,
   ]);
 }
 
