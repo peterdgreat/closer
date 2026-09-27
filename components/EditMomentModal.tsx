@@ -267,6 +267,7 @@ export function EditMomentModal({
           object_key: m.object_key,
           kind: m.kind,
           mime_type: m.mime_type,
+          placeholder_data_url: null,
         })),
       };
 

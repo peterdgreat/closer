@@ -48,7 +48,7 @@ export function NewMomentForm({
 }) {
   const router = useRouter();
   const { toast, showToast, hideToast } = useToast();
-  const { enqueue } = useMemoryUploadQueue();
+  const { enqueue, ready: queueReady } = useMemoryUploadQueue();
   
   const [caption, setCaption] = useState("");
   const [photos, setPhotos] = useState<File[]>([]);
@@ -204,7 +204,7 @@ export function NewMomentForm({
         return;
       }
 
-      enqueue({
+      await enqueue({
         familyId,
         childId,
         groups: [{ occurredAt, caption: caption.trim() || undefined, items: selected }],
@@ -444,11 +444,11 @@ export function NewMomentForm({
 
         <button
           type="submit"
-          disabled={pending || duplicateChoices !== null && duplicateChoices.length > 0 && duplicateChoices.every((choice) => !choice.include)}
+          disabled={!queueReady || pending || duplicateChoices !== null && duplicateChoices.length > 0 && duplicateChoices.every((choice) => !choice.include)}
           className="btn-primary w-full gap-2 shadow-premium hover:shadow-premium-hover"
         >
           <Send className="h-5 w-5" />
-          {pending ? hashProgress ?? "Checking files..." : "Share with family"}
+          {pending ? hashProgress ?? "Checking files..." : !queueReady ? "Restoring unfinished uploads..." : "Share with family"}
         </button>
       </form>
 

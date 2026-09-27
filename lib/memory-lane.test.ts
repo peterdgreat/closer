@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { groupMemoryLane } from "./memory-lane";
+import { compareMemoryOrder, groupMemoryLane } from "./memory-lane";
 
 describe("groupMemoryLane", () => {
   const moments = [
@@ -31,5 +31,17 @@ describe("groupMemoryLane", () => {
 
     expect(chapters[0]?.title).toBe("Week 3");
     expect(chapters[0]?.ageLabel).toBe("3 weeks old");
+  });
+
+  it("uses the stable id tie-breaker for equal timestamps", () => {
+    const sameTime = [
+      { id: "id-a", occurred_at: "2026-08-20T12:00:00Z" },
+      { id: "id-b", occurred_at: "2026-08-20T12:00:00Z" },
+    ];
+
+    expect([...sameTime].sort(compareMemoryOrder).map((moment) => moment.id)).toEqual([
+      "id-b",
+      "id-a",
+    ]);
   });
 });

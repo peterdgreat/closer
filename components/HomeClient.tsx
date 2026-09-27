@@ -10,6 +10,16 @@ import { EditChildProfileModal } from "@/components/EditChildProfileModal";
 import { Timeline } from "@/components/Timeline";
 import { Settings } from "lucide-react";
 
+function formatBirthDate(dateOfBirth: string): string {
+  const [year, month, day] = dateOfBirth.split("-").map(Number);
+  return new Intl.DateTimeFormat("en-US", {
+    timeZone: "UTC",
+    month: "long",
+    day: "numeric",
+    year: "numeric",
+  }).format(new Date(Date.UTC(year, month - 1, day)));
+}
+
 export function HomeClient({ family }: { family: CurrentFamily }) {
   const router = useRouter();
   const child = family.child!;
@@ -77,7 +87,7 @@ export function HomeClient({ family }: { family: CurrentFamily }) {
                 {formatChildAge(childState.date_of_birth)}
               </p>
               <p className="mt-1 text-xs font-bold text-ink-500">
-                Born {new Intl.DateTimeFormat(undefined, { month: "long", day: "numeric", year: "numeric" }).format(new Date(`${childState.date_of_birth}T00:00:00`))}
+                Born {formatBirthDate(childState.date_of_birth)}
               </p>
             </div>
           </div>

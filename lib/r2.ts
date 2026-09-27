@@ -1,5 +1,16 @@
-import { PutObjectCommand, GetObjectCommand, S3Client } from "@aws-sdk/client-s3";
+import {
+  AbortMultipartUploadCommand,
+  CompleteMultipartUploadCommand,
+  CreateMultipartUploadCommand,
+  GetObjectCommand,
+  HeadObjectCommand,
+  ListPartsCommand,
+  PutObjectCommand,
+  S3Client,
+  UploadPartCommand,
+} from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
+import sharp from "sharp";
 import { requireEnv } from "@/lib/env";
 import {
   SIGNED_UPLOAD_TTL_SECONDS,
@@ -97,4 +108,107 @@ export async function signViewUrl(objectKey: string): Promise<string> {
     unhoistableHeaders: new Set(["x-amz-checksum-mode"]),
   });
   return stripChecksumParams(url);
+}
+
+export async function headObject(objectKey: string): Promise<{ size: number; contentType: string | null }> {
+  const result = await r2Client().send(new HeadObjectCommand({ Bucket: bucket(), Key: objectKey }));
+  return { size: Number(result.ContentLength ?? 0), contentType: result.ContentType ?? null };
+}
+
+export async function ensureImageVariant(
+  originalKey: string,
+  variantKey: string,
+  variant: "thumbnail" | "display",
+): Promise<boolean> {
+  try {
+    await headObject(variantKey);
+    return true;
+  } catch {
+    // Generate the derivative only when the requested private object is missing.
+  }
+
+  const original = await r2Client().send(new GetObjectCommand({ Bucket: bucket(), Key: originalKey }));
+  if (!original.Body || !original.ContentType?.startsWith("image/")) return false;
+
+  const input = await original.Body.transformToByteArray();
+  const image = sharp(input, { failOn: "none" });
+  const resized = image.resize({
+    width: variant === "thumbnail" ? 480 : 1600,
+    height: variant === "thumbnail" ? 480 : 1600,
+    fit: "inside",
+    withoutEnlargement: true,
+  });
+  const output = original.ContentType === "image/png"
+    ? await resized.png().toBuffer()
+    : original.ContentType === "image/webp"
+      ? await resized.webp({ quality: variant === "thumbnail" ? 72 : 84 }).toBuffer()
+      : await resized.jpeg({ quality: variant === "thumbnail" ? 72 : 84, mozjpeg: true }).toBuffer();
+
+  await r2Client().send(new PutObjectCommand({
+    Bucket: bucket(),
+    Key: variantKey,
+    Body: output,
+    ContentType: original.ContentType,
+  }));
+  return true;
+}
+
+export async function createMultipartUpload(objectKey: string, mimeType: string): Promise<string> {
+  const result = await r2Client().send(new CreateMultipartUploadCommand({
+    Bucket: bucket(),
+    Key: objectKey,
+    ContentType: mimeType,
+  }));
+  if (!result.UploadId) throw new Error("Could not start this large upload");
+  return result.UploadId;
+}
+
+export async function signMultipartPartUrl(params: {
+  objectKey: string;
+  uploadId: string;
+  partNumber: number;
+}): Promise<string> {
+  const command = new UploadPartCommand({
+    Bucket: bucket(),
+    Key: params.objectKey,
+    UploadId: params.uploadId,
+    PartNumber: params.partNumber,
+  });
+  return getSignedUrl(r2Client(), command, { expiresIn: SIGNED_UPLOAD_TTL_SECONDS });
+}
+
+export async function listMultipartParts(params: { objectKey: string; uploadId: string }) {
+  const result = await r2Client().send(new ListPartsCommand({
+    Bucket: bucket(),
+    Key: params.objectKey,
+    UploadId: params.uploadId,
+  }));
+  return (result.Parts ?? []).flatMap((part) => part.PartNumber && part.ETag
+    ? [{ partNumber: part.PartNumber, etag: part.ETag, size: Number(part.Size ?? 0) }]
+    : []);
+}
+
+export async function completeMultipartUpload(params: {
+  objectKey: string;
+  uploadId: string;
+  parts: { partNumber: number; etag: string }[];
+}): Promise<void> {
+  await r2Client().send(new CompleteMultipartUploadCommand({
+    Bucket: bucket(),
+    Key: params.objectKey,
+    UploadId: params.uploadId,
+    MultipartUpload: {
+      Parts: params.parts
+        .sort((left, right) => left.partNumber - right.partNumber)
+        .map((part) => ({ PartNumber: part.partNumber, ETag: part.etag })),
+    },
+  }));
+}
+
+export async function abortMultipartUpload(params: { objectKey: string; uploadId: string }): Promise<void> {
+  await r2Client().send(new AbortMultipartUploadCommand({
+    Bucket: bucket(),
+    Key: params.objectKey,
+    UploadId: params.uploadId,
+  }));
 }

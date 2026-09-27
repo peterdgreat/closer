@@ -4,6 +4,7 @@ import { MAX_IMAGES_PER_MOMENT, MAX_VIDEOS_PER_MOMENT, UploadKind, validateUploa
 import { buildObjectKey, signUploadUrl } from "@/lib/r2";
 import { deleteR2Objects } from "@/lib/r2-cleanup";
 import { parseJson } from "@/lib/http";
+import { mediaPosterKey } from "@/lib/media-variants";
 
 export const runtime = "nodejs";
 
@@ -94,9 +95,9 @@ export async function PATCH(request: Request) {
         .delete()
         .in("id", toRemove.map((m) => m.id));
       if (delErr) return Response.json({ error: delErr.message }, { status: 400 });
-      removedKeys.push(...keys);
+      removedKeys.push(...keys.flatMap((key, index) => toRemove[index]?.kind === "video" ? [key, mediaPosterKey(key)] : [key]));
       // Best effort R2 cleanup in background
-      void deleteR2Objects(keys).catch(() => {});
+      void deleteR2Objects(removedKeys).catch(() => {});
     }
   }
 
@@ -210,7 +211,7 @@ export async function PATCH(request: Request) {
       .single(),
     supabase
       .from("media")
-      .select("id, object_key, kind, mime_type, byte_size, sort_order")
+      .select("id, object_key, kind, mime_type, byte_size, sort_order, placeholder_data_url")
       .eq("moment_id", momentId)
       .order("sort_order"),
   ]);

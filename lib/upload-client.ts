@@ -1,5 +1,7 @@
 import { UploadKind } from "@/lib/media";
 import { fetchApi } from "@/lib/api-client";
+import { stripVariantSuffix } from "@/lib/media-variants";
+import { createImageDerivative, createTinyPreview, createVideoPoster } from "@/lib/video-poster";
 
 export type ExistingExactDuplicate = { occurredAt: string; momentId: string };
 
@@ -43,7 +45,76 @@ type SignResponse = {
   error?: string;
 };
 
-export type SignedMomentUpload = Omit<SignResponse["uploads"][number], "uploadUrl">;
+export type SignedMomentUpload = Omit<SignResponse["uploads"][number], "uploadUrl"> & {
+  posterObjectKey?: string;
+  previewDataUrl?: string;
+};
+
+async function uploadImageDerivative(params: {
+  importId: string;
+  familyId: string;
+  childId: string;
+  original: SignedMomentUpload;
+  derivative: Blob;
+  variant: "thumbnail" | "display";
+}): Promise<string | null> {
+  try {
+    const payload = await fetchApi<{ objectKey: string; uploadUrl: string }>("/api/moments/import/derivative/sign", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        importId: params.importId,
+        familyId: params.familyId,
+        childId: params.childId,
+        originalKey: params.original.objectKey,
+        originalMimeType: params.original.mimeType,
+        originalSize: params.original.size,
+        contentHash: params.original.contentHash,
+        authorization: params.original.authorization,
+        variant: params.variant,
+        variantMimeType: "image/jpeg",
+      }),
+    }, "Could not prepare the image derivative");
+    const response = await fetch(payload.uploadUrl, {
+      method: "PUT",
+      headers: { "Content-Type": "image/jpeg" },
+      body: params.derivative,
+    });
+    return response.ok ? payload.objectKey : null;
+  } catch {
+    return null;
+  }
+}
+
+async function uploadVideoPoster(params: {
+  importId: string;
+  familyId: string;
+  childId: string;
+  originalKey: string;
+  poster: Blob;
+}): Promise<string | null> {
+  try {
+    const payload = await fetchApi<{ objectKey: string; uploadUrl: string }>("/api/moments/import/poster/sign", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        importId: params.importId,
+        familyId: params.familyId,
+        childId: params.childId,
+        originalKey: params.originalKey,
+        size: params.poster.size,
+      }),
+    }, "Could not prepare the video poster");
+    const response = await fetch(payload.uploadUrl, {
+      method: "PUT",
+      headers: { "Content-Type": "image/jpeg" },
+      body: params.poster,
+    });
+    return response.ok ? payload.objectKey : null;
+  } catch {
+    return null;
+  }
+}
 
 export async function signAndUploadMomentFile(params: {
   importId: string;
@@ -53,7 +124,7 @@ export async function signAndUploadMomentFile(params: {
   contentHash: string;
   kind: "moment_image" | "moment_video";
   onProgress?: (percent: number) => void;
-  onSigned?: (upload: SignedMomentUpload) => void;
+  onSigned?: (upload: SignedMomentUpload) => void | Promise<void>;
 }): Promise<SignedMomentUpload> {
   const payload = await fetchApi<{
     upload?: SignedMomentUpload & { uploadUrl: string };
@@ -74,7 +145,15 @@ export async function signAndUploadMomentFile(params: {
   }, "Could not prepare this memory");
   const signed = payload.upload;
   if (!signed) throw new Error(payload.error || "Could not prepare this memory");
-  params.onSigned?.(signed);
+  await params.onSigned?.({
+    objectKey: signed.objectKey,
+    mimeType: signed.mimeType,
+    size: signed.size,
+    kind: signed.kind,
+    authorization: signed.authorization,
+    contentHash: params.contentHash,
+    hashAlgorithm: "sha256",
+  });
 
   await new Promise<void>((resolve, reject) => {
     const request = new XMLHttpRequest();
@@ -94,7 +173,7 @@ export async function signAndUploadMomentFile(params: {
     request.send(params.file);
   });
 
-  return {
+  const uploaded: SignedMomentUpload = {
     objectKey: signed.objectKey,
     mimeType: signed.mimeType,
     size: signed.size,
@@ -102,6 +181,32 @@ export async function signAndUploadMomentFile(params: {
     authorization: signed.authorization,
     contentHash: params.contentHash,
     hashAlgorithm: "sha256",
+  };
+  const previewDataUrl = await createTinyPreview(params.file);
+  if (previewDataUrl) uploaded.previewDataUrl = previewDataUrl;
+
+  const posterObjectKey = params.kind === "moment_video"
+    ? await createVideoPoster(params.file).then((poster) => poster
+      ? uploadVideoPoster({
+        importId: params.importId,
+        familyId: params.familyId,
+        childId: params.childId,
+        originalKey: signed.objectKey,
+        poster,
+      })
+      : null)
+    : null;
+
+  if (params.kind === "moment_image") {
+    const thumbnail = await createImageDerivative(params.file, "thumbnail");
+    if (thumbnail) {
+      await uploadImageDerivative({ importId: params.importId, familyId: params.familyId, childId: params.childId, original: uploaded, derivative: thumbnail, variant: "thumbnail" });
+    }
+  }
+
+  return {
+    ...uploaded,
+    ...(posterObjectKey ? { posterObjectKey } : {}),
   };
 }
 
@@ -162,28 +267,37 @@ export async function fetchViewUrls(
     | string
     | { familyId?: string; userId?: string },
   objectKeys: string[],
+  options?: { purpose?: "thumbnail" | "display" | "original" },
 ): Promise<Record<string, string>> {
   const unique = [...new Set(objectKeys)];
   if (unique.length === 0) return {};
 
-  const options =
+  const familyOptions =
     typeof familyIdOrOptions === "string"
       ? { familyId: familyIdOrOptions }
       : familyIdOrOptions;
 
+  const purpose = options?.purpose ?? "original";
+  const requestedKeys = unique.map((key) => stripVariantSuffix(key));
+
+  const variantPurpose = purpose === "original" ? "original" : purpose;
+
   const urls: Record<string, string> = {};
-  for (let index = 0; index < unique.length; index += 40) {
-    const chunk = unique.slice(index, index + 40);
+  for (let index = 0; index < requestedKeys.length; index += 40) {
+    const chunk = requestedKeys.slice(index, index + 40);
     const payload = await fetchApi<{ urls?: Record<string, string> }>("/api/media/view-urls", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        familyId: options.familyId,
+        familyId: familyOptions.familyId,
+        purpose: variantPurpose,
         objectKeys: chunk,
       }),
     }, "Could not load photos");
     if (!payload.urls) throw new Error("Could not load photos");
-    Object.assign(urls, payload.urls);
+    for (const [requestedKey, url] of Object.entries(payload.urls)) {
+      urls[stripVariantSuffix(requestedKey)] = url;
+    }
   }
   return urls;
 }

@@ -41,7 +41,7 @@ export function MemoryInbox({
   childDateOfBirth: string;
   lastMemoryAt: string | null;
 }) {
-  const { enqueue } = useMemoryUploadQueue();
+  const { enqueue, ready: queueReady } = useMemoryUploadQueue();
   const [groups, setGroups] = useState<ReviewGroup[]>([]);
   const [unsupported, setUnsupported] = useState<{ file: File; reason: string }[]>([]);
   const [analyzing, setAnalyzing] = useState(false);
@@ -50,6 +50,7 @@ export function MemoryInbox({
   const [continueWithoutCheck, setContinueWithoutCheck] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [added, setAdded] = useState(false);
+  const [adding, setAdding] = useState(false);
   const previews = useMemo(() => {
     const urls = new Map<string, string>();
     for (const group of groups) {
@@ -176,9 +177,9 @@ export function MemoryInbox({
     });
   }
 
-  function addToLane() {
+  async function addToLane() {
     const hasUnchecked = groups.some((group) => group.items.some((item) => item.include && !item.archiveChecked));
-    if (analyzing || (archiveCheckFailed || hasUnchecked) && !continueWithoutCheck) return;
+    if (!queueReady || analyzing || adding || (archiveCheckFailed || hasUnchecked) && !continueWithoutCheck) return;
     const queueGroups: QueueGroupInput[] = groups.filter((group) => group.items.some((item) => item.include)).map((group) => {
       const date = dateValue(group.occurredAt);
       const time = date === dateValue(new Date())
@@ -203,10 +204,17 @@ export function MemoryInbox({
       return;
     }
     setError(null);
-    enqueue({ familyId, childId, groups: queueGroups });
-    setGroups([]);
-    setUnsupported([]);
-    setAdded(true);
+    setAdding(true);
+    try {
+      await enqueue({ familyId, childId, groups: queueGroups });
+      setGroups([]);
+      setUnsupported([]);
+      setAdded(true);
+    } catch {
+      setError("We couldn't prepare upload recovery. Your files are still selected; try again.");
+    } finally {
+      setAdding(false);
+    }
   }
 
   const itemCount = groups.reduce((total, group) => total + group.items.length, 0);
@@ -317,7 +325,7 @@ export function MemoryInbox({
             ))}
           </div>
 
-          <button type="button" onClick={addToLane} disabled={analyzing || ((archiveCheckFailed || groups.some((group) => group.items.some((item) => item.include && !item.archiveChecked))) && !continueWithoutCheck) || groups.every((group) => group.items.every((item) => !item.include))} className="mt-6 flex min-h-14 w-full items-center justify-center rounded-xl bg-forest-700 px-5 text-base font-extrabold text-white shadow-sm hover:bg-forest-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-forest-700 disabled:cursor-not-allowed disabled:opacity-50">{analyzing ? "Checking selected files..." : `Add ${groups.reduce((count, group) => count + group.items.filter((item) => item.include).length, 0)} new items to Memory Lane`}</button>
+          <button type="button" onClick={() => void addToLane()} disabled={!queueReady || analyzing || adding || ((archiveCheckFailed || groups.some((group) => group.items.some((item) => item.include && !item.archiveChecked))) && !continueWithoutCheck) || groups.every((group) => group.items.every((item) => !item.include))} className="mt-6 flex min-h-14 w-full items-center justify-center rounded-xl bg-forest-700 px-5 text-base font-extrabold text-white shadow-sm hover:bg-forest-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-forest-700 disabled:cursor-not-allowed disabled:opacity-50">{adding ? "Saving upload recovery..." : analyzing ? "Checking selected files..." : !queueReady ? "Restoring unfinished uploads..." : `Add ${groups.reduce((count, group) => count + group.items.filter((item) => item.include).length, 0)} new items to Memory Lane`}</button>
           <p className="mt-3 text-center text-xs leading-5 text-ink-500">Uploads continue while you use Closer. Keep the app open until they finish; closing it may interrupt them.</p>
         </>
       )}

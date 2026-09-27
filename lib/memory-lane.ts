@@ -10,6 +10,12 @@ export type MemoryLaneChapter<T> = {
   moments: T[];
 };
 
+export function compareMemoryOrder<T extends { occurred_at: string; id?: string }>(left: T, right: T): number {
+  if (left.occurred_at !== right.occurred_at) return left.occurred_at < right.occurred_at ? 1 : -1;
+  if (!left.id || !right.id) return 0;
+  return left.id < right.id ? 1 : left.id > right.id ? -1 : 0;
+}
+
 function dayDistance(dateOfBirth: string, occurredAt: string): number {
   const birth = new Date(`${dateOfBirth}T00:00:00Z`);
   const occurred = new Date(occurredAt);
@@ -53,9 +59,7 @@ export function groupMemoryLane<T extends { occurred_at: string }>(
   moments: T[],
   dateOfBirth: string,
 ): MemoryLaneChapter<T>[] {
-  const sorted = [...moments].sort((a, b) =>
-    a.occurred_at < b.occurred_at ? 1 : -1,
-  );
+  const sorted = [...moments].sort(compareMemoryOrder);
   const groups = new Map<string, MemoryLaneChapter<T>>();
 
   for (const moment of sorted) {
