@@ -81,6 +81,10 @@ npm run seed:memory-lane
 
 Closer is installable as a PWA. The service worker caches only static shell resources, icons, and the manifest; it does not cache authenticated API responses, Supabase sessions, signed R2 URLs, photos, or videos. Production brand assets live under `public/icons` and `public/brand`.
 
+## Memory Inbox (V0.2)
+
+Parents can choose **Choose from Library** from Add Memory to select several supported photos/videos, review suggested dates and groups, and add them to Memory Lane while bounded uploads continue during in-app navigation. Existing single-memory creation is unchanged. See [ARCHITECTURE.md](ARCHITECTURE.md) and [DATABASE.md](DATABASE.md) for queue, metadata, grouping, security, and migration details.
+
 ## Security notes
 
 - Every family-scoped table has RLS. Cross-family reads should fail at the database, not just the UI.

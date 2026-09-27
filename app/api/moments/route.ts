@@ -17,6 +17,8 @@ const patchSchema = z.object({
         kind: z.enum(["moment_image", "moment_video"]),
         mimeType: z.string(),
         size: z.number().int().positive(),
+        contentHash: z.string().regex(/^[0-9a-f]{64}$/),
+        hashAlgorithm: z.literal("sha256"),
       }),
     )
     .optional(),
@@ -159,6 +161,8 @@ export async function PATCH(request: Request) {
       mime_type: string;
       byte_size: number;
       sort_order: number;
+      content_hash: string;
+      hash_algorithm: "sha256";
     }[] = [];
     let nextSort = existingCount;
 
@@ -184,6 +188,8 @@ export async function PATCH(request: Request) {
         mime_type: file.mimeType,
         byte_size: file.size,
         sort_order: nextSort++,
+        content_hash: file.contentHash,
+        hash_algorithm: file.hashAlgorithm,
       });
     }
     if (rowsToInsert.length > 0) {

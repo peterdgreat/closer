@@ -5,6 +5,7 @@ import { NavItem } from "./NavItem";
 import { InstallCloserPrompt } from "@/components/InstallCloserPrompt";
 import { OfflineNotice } from "@/components/OfflineNotice";
 import { Logo } from "@/components/logo";
+import { MemoryUploadQueueProvider } from "@/components/MemoryUploadQueue";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const family = await getCurrentFamily();
@@ -23,9 +24,11 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         </div>
       </header>
       
-      <div className="relative z-0">
-        {children}
-      </div>
+      <MemoryUploadQueueProvider>
+        <div className="relative z-0">
+          {children}
+        </div>
+      </MemoryUploadQueueProvider>
 
       {family ? <InstallCloserPrompt childName={family.child?.name} /> : null}
       <OfflineNotice />

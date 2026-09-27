@@ -1,5 +1,27 @@
 # Changelog
 
+## V0.2.2
+
+- Replaced metadata-based duplicate guesses with incremental SHA-256 fingerprints computed before upload.
+- Detects exact repeats within a selected batch and already fingerprinted media in the active child's family-scoped archive.
+- Defaults exact duplicates to skipped while allowing per-item Add anyway.
+- Applies the same pre-upload check to individual Add Memory and bulk Memory Inbox; both use the existing signed upload/finalize queue path.
+- Added nullable fingerprint columns and a family-scoped partial index; historical media remains compatible with null hashes.
+- Existing media is not backfilled automatically. Cropped, edited, recompressed, or screenshot copies are outside exact duplicate detection.
+
+## V0.2 (in progress)
+
+- Added a multi-select Memory Inbox entry point alongside individual Add Memory.
+- Added EXIF capture-date suggestions for supported JPEG/PNG/WebP images, with file modification time and current-time fallbacks.
+- Added deterministic same-day photo grouping with a 90-minute gap and an eight-photo limit; videos remain individual memories.
+- Added lightweight review for date correction, removal, optional captions, splitting, and same-day photo-group combining.
+- Added the initial metadata-based duplicate heuristic; replaced by exact SHA-256 matching in V0.2.2.
+- Added a two-group concurrent upload queue with per-file presigned URLs, real XHR progress, bounded retries, offline waiting, and partial batch success.
+- Added idempotent server finalization, cleanup on partial finalization failure, and a child/family ownership trigger.
+- Added limited local interruption recovery metadata; selected file bytes cannot be restored after closing the browser.
+- Added upload architecture and schema documentation.
+- Video transcoding, generated posters, true background uploads, and real-device throughput measurements remain unverified or out of scope.
+
 ## V0.1.4
 
 - Reframed the primary memories experience as Memory Lane.

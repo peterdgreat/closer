@@ -1,10 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import { FormEvent, useMemo, useState } from "react";
+import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { createClient } from "@/lib/supabase/client";
-import { uploadFilesToR2 } from "@/lib/upload-client";
+import { checkExactDuplicates } from "@/lib/upload-client";
+import { hashFileSha256 } from "@/lib/content-hash";
+import { useMemoryUploadQueue } from "@/components/MemoryUploadQueue";
 import {
   IMAGE_MIME_TYPES,
   MAX_IMAGES_PER_MOMENT,
@@ -27,6 +28,13 @@ import { Toast, useToast } from "@/components/ui/Toast";
 import { Camera, Video, X, ChevronLeft, Calendar, Clock, Send } from "lucide-react";
 import { cn } from "@/lib/utils";
 
+type DuplicateChoice = {
+  index: number;
+  kind: "batch" | "archive";
+  existingDate?: string;
+  include: boolean;
+};
+
 export function NewMomentForm({
   familyId,
   childId,
@@ -40,6 +48,7 @@ export function NewMomentForm({
 }) {
   const router = useRouter();
   const { toast, showToast, hideToast } = useToast();
+  const { enqueue } = useMemoryUploadQueue();
   
   const [caption, setCaption] = useState("");
   const [photos, setPhotos] = useState<File[]>([]);
@@ -48,6 +57,11 @@ export function NewMomentForm({
   const [pending, setPending] = useState(false);
   const [occurred, setOccurred] = useState<OccurredState>({ preset: "today" });
   const [dateError, setDateError] = useState<string | null>(null);
+  const [hashProgress, setHashProgress] = useState<string | null>(null);
+  const [duplicateChoices, setDuplicateChoices] = useState<DuplicateChoice[] | null>(null);
+  const [duplicateCheckFailed, setDuplicateCheckFailed] = useState(false);
+  const [continueWithoutArchiveCheck, setContinueWithoutArchiveCheck] = useState(false);
+  const hashesRef = useRef(new Map<File, string>());
 
   const photoPreviews = useMemo(() => photos.map(f => URL.createObjectURL(f)), [photos]);
   const videoPreview = useMemo(() => video ? URL.createObjectURL(video) : null, [video]);
@@ -125,58 +139,152 @@ export function NewMomentForm({
     }
 
     setPending(true);
-    const supabase = createClient();
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
-    if (!user) {
-      setPending(false);
-      setError("Please sign in again.");
-      showToast("Please sign in again.", "error");
-      return;
-    }
-
     try {
       const files = [
         ...photos.map((file) => ({ file, kind: "moment_image" as const })),
         ...(video ? [{ file: video, kind: "moment_video" as const }] : []),
       ];
-      const uploaded = await uploadFilesToR2({ familyId, files });
+      const fileHashes: string[] = [];
+      for (let index = 0; index < files.length; index += 1) {
+        const file = files[index].file;
+        let hash = hashesRef.current.get(file);
+        if (!hash) {
+          setHashProgress(`Checking file ${index + 1} of ${files.length}...`);
+          hash = await hashFileSha256(file);
+          hashesRef.current.set(file, hash);
+        }
+        fileHashes.push(hash);
+      }
 
-      const { data: moment, error: momentError } = await supabase
-        .from("moments")
-        .insert({
-          family_id: familyId,
-          child_id: childId,
-          creator_id: user.id,
-          caption: caption.trim() || null,
-          occurred_at: occurredAt.toISOString(),
-        })
-        .select("id")
-        .single();
-      if (momentError || !moment) throw momentError ?? new Error("Could not save moment");
+      if (duplicateChoices === null && !continueWithoutArchiveCheck) {
+        const firstIndex = new Map<string, number>();
+        const choices: DuplicateChoice[] = [];
+        for (let index = 0; index < fileHashes.length; index += 1) {
+          if (firstIndex.has(fileHashes[index])) {
+            choices.push({ index, kind: "batch", include: false });
+          } else {
+            firstIndex.set(fileHashes[index], index);
+          }
+        }
 
-      const mediaRows = uploaded.map((item, index) => ({
-        moment_id: moment.id,
-        family_id: familyId,
-        object_key: item.objectKey,
-        kind: item.kind === "moment_video" ? ("video" as const) : ("image" as const),
-        mime_type: item.mimeType,
-        byte_size: item.size,
-        sort_order: index,
-      }));
+        let archiveMatches: Record<string, { occurredAt: string; momentId: string }>;
+        try {
+          setHashProgress("Checking Memory Lane for exact duplicates...");
+          archiveMatches = await checkExactDuplicates({ familyId, childId, hashes: fileHashes });
+        } catch {
+          setDuplicateCheckFailed(true);
+          setHashProgress(null);
+          setPending(false);
+          setError("We couldn't check for previously added memories.");
+          return;
+        }
+        for (let index = 0; index < fileHashes.length; index += 1) {
+          const existing = archiveMatches[fileHashes[index]];
+          if (existing && !choices.some((choice) => choice.index === index)) {
+            choices.push({ index, kind: "archive", existingDate: existing.occurredAt, include: false });
+          }
+        }
+        if (choices.length > 0) {
+          setDuplicateChoices(choices);
+          setDuplicateCheckFailed(false);
+          setHashProgress(null);
+          setPending(false);
+          return;
+        }
+      }
 
-      const { error: mediaError } = await supabase.from("media").insert(mediaRows);
-      if (mediaError) throw mediaError;
+      const skippedIndices = new Set((duplicateChoices ?? []).filter((choice) => !choice.include).map((choice) => choice.index));
+      const selected = files.flatMap((entry, index) => skippedIndices.has(index)
+        ? []
+        : [{ id: globalThis.crypto.randomUUID(), file: entry.file, contentHash: fileHashes[index] }]);
+      if (selected.length === 0) {
+        setError("All selected files are skipped. Choose a file to add anyway or select another.");
+        setPending(false);
+        setHashProgress(null);
+        return;
+      }
 
-      showToast("Memory shared successfully!");
+      enqueue({
+        familyId,
+        childId,
+        groups: [{ occurredAt, caption: caption.trim() || undefined, items: selected }],
+      });
+      showToast("Adding your memory...");
       router.replace("/home");
-      router.refresh();
     } catch (saveError) {
       setError(saveError instanceof Error ? saveError.message : "Could not save this moment");
       showToast(saveError instanceof Error ? saveError.message : "Could not save this moment", "error");
       setPending(false);
+    } finally {
+      setHashProgress(null);
     }
+  }
+
+  function resetDuplicateReview() {
+    setDuplicateChoices(null);
+    setDuplicateCheckFailed(false);
+    setContinueWithoutArchiveCheck(false);
+    setError(null);
+  }
+
+  async function retryDuplicateCheck() {
+    setPending(true);
+    const files = [
+      ...photos.map((file) => ({ file, kind: "moment_image" as const })),
+      ...(video ? [{ file: video, kind: "moment_video" as const }] : []),
+    ];
+    try {
+      const hashes: string[] = [];
+      for (let index = 0; index < files.length; index += 1) {
+        let hash = hashesRef.current.get(files[index].file);
+        if (!hash) {
+          hash = await hashFileSha256(files[index].file);
+          hashesRef.current.set(files[index].file, hash);
+        }
+        hashes.push(hash);
+      }
+      const archiveMatches = await checkExactDuplicates({ familyId, childId, hashes });
+      const choices: DuplicateChoice[] = [];
+      const seen = new Set<string>();
+      hashes.forEach((hash, index) => {
+        if (seen.has(hash)) choices.push({ index, kind: "batch", include: false });
+        else seen.add(hash);
+        const existing = archiveMatches[hash];
+        if (existing && !choices.some((choice) => choice.index === index)) {
+          choices.push({ index, kind: "archive", existingDate: existing.occurredAt, include: false });
+        }
+      });
+      setDuplicateChoices(choices);
+      setDuplicateCheckFailed(false);
+      setError(null);
+    } catch {
+      setError("We couldn't check for previously added memories.");
+    } finally {
+      setPending(false);
+    }
+  }
+
+  async function continueAfterLookupFailure() {
+    const files = [...photos, ...(video ? [video] : [])];
+    const hashes: string[] = [];
+    for (const file of files) {
+      let hash = hashesRef.current.get(file);
+      if (!hash) {
+        hash = await hashFileSha256(file);
+        hashesRef.current.set(file, hash);
+      }
+      hashes.push(hash);
+    }
+    const seen = new Set<string>();
+    const batchDuplicates: DuplicateChoice[] = [];
+    hashes.forEach((hash, index) => {
+      if (seen.has(hash)) batchDuplicates.push({ index, kind: "batch", include: false });
+      else seen.add(hash);
+    });
+    setDuplicateChoices(batchDuplicates);
+    setContinueWithoutArchiveCheck(true);
+    setDuplicateCheckFailed(false);
+    setError(null);
   }
 
   return (
@@ -200,7 +308,7 @@ export function NewMomentForm({
                 <img src={src} alt="" className="h-full w-full object-cover" />
                 <button
                   type="button"
-                  onClick={() => setPhotos(prev => prev.filter((_, idx) => idx !== i))}
+                  onClick={() => { setPhotos(prev => prev.filter((_, idx) => idx !== i)); resetDuplicateReview(); }}
                   className="absolute right-1 top-1 flex h-6 w-6 items-center justify-center rounded-full bg-ink-900/50 text-white backdrop-blur-sm"
                 >
                   <X className="h-3 w-3" />
@@ -215,7 +323,7 @@ export function NewMomentForm({
                 </div>
                 <button
                   type="button"
-                  onClick={() => setVideo(null)}
+                  onClick={() => { setVideo(null); resetDuplicateReview(); }}
                   className="absolute right-1 top-1 flex h-6 w-6 items-center justify-center rounded-full bg-ink-900/50 text-white backdrop-blur-sm"
                 >
                   <X className="h-3 w-3" />
@@ -233,6 +341,7 @@ export function NewMomentForm({
                   className="sr-only"
                   onChange={(e) => {
                     const files = Array.from(e.target.files ?? []);
+                    resetDuplicateReview();
                     const newPhotos = files.filter(f =>
                       IMAGE_MIME_TYPES.includes(f.type as (typeof IMAGE_MIME_TYPES)[number])
                     );
@@ -335,13 +444,42 @@ export function NewMomentForm({
 
         <button
           type="submit"
-          disabled={pending}
+          disabled={pending || duplicateChoices !== null && duplicateChoices.length > 0 && duplicateChoices.every((choice) => !choice.include)}
           className="btn-primary w-full gap-2 shadow-premium hover:shadow-premium-hover"
         >
           <Send className="h-5 w-5" />
-          {pending ? "Sharing with family..." : "Share with family"}
+          {pending ? hashProgress ?? "Checking files..." : "Share with family"}
         </button>
       </form>
+
+      {duplicateCheckFailed && (
+        <div className="mt-4 border-l-4 border-clay-500 bg-clay-50 px-4 py-3" role="alert">
+          <p className="text-sm font-bold text-ink-900">We couldn&apos;t check for previously added memories.</p>
+          <div className="mt-2 flex flex-wrap gap-2">
+            <button type="button" onClick={() => void retryDuplicateCheck()} className="min-h-11 rounded-lg px-3 text-sm font-bold text-forest-800 hover:bg-white">Try again</button>
+            <button type="button" onClick={() => void continueAfterLookupFailure()} className="min-h-11 rounded-lg px-3 text-sm font-bold text-ink-700 hover:bg-white">Continue without checking</button>
+          </div>
+          {continueWithoutArchiveCheck && <p className="mt-1 text-xs text-ink-700">Previously added files may be uploaded again. Duplicates inside this selection remain skipped.</p>}
+        </div>
+      )}
+      {continueWithoutArchiveCheck && !duplicateCheckFailed && <p className="mt-3 text-sm font-semibold text-clay-700" role="status">Archive duplicate checking was skipped. Previously added files may be uploaded again.</p>}
+
+      {duplicateChoices && duplicateChoices.length > 0 && (
+        <section className="mt-4 border-l-4 border-clay-500 bg-white px-4 py-4" aria-labelledby="single-duplicate-heading">
+          <h2 id="single-duplicate-heading" className="font-extrabold text-ink-900">{duplicateChoices.length} exact duplicate{duplicateChoices.length === 1 ? "" : "s"} found</h2>
+          <p className="mt-1 text-sm text-ink-700">Duplicates are skipped unless you choose to add them anyway.</p>
+          <ul className="mt-2 space-y-2">
+            {duplicateChoices.map((choice) => (
+              <li key={choice.index} className="flex flex-wrap items-center justify-between gap-2 border-t border-cream-200 py-2 text-sm">
+                <span className="font-semibold text-ink-700">{choice.kind === "batch" ? "Repeated in this selection" : `Already in ${childName}’s Memory Lane${choice.existingDate ? ` · ${new Intl.DateTimeFormat(undefined, { month: "long", day: "numeric", year: "numeric" }).format(new Date(choice.existingDate))}` : ""}`}</span>
+                {choice.kind === "archive" && choice.existingDate && <Link href={`/home?year=${new Date(choice.existingDate).getUTCFullYear()}&month=${new Date(choice.existingDate).getUTCMonth() + 1}`} className="inline-flex min-h-11 items-center font-bold text-forest-800">View existing month</Link>}
+                <button type="button" onClick={() => setDuplicateChoices((current) => current?.map((item) => item.index === choice.index ? { ...item, include: !item.include } : item) ?? null)} className="min-h-11 rounded-lg border border-cream-300 px-3 font-bold text-forest-800 hover:bg-forest-50">{choice.include ? "Skip" : "Add anyway"}</button>
+                <span className="text-xs font-bold text-ink-500">{choice.include ? "Will be added" : "Skipped"}</span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       {toast && (
         <Toast 
@@ -350,8 +488,7 @@ export function NewMomentForm({
           onClose={hideToast} 
         />
       )}
+      {error && <p className="mt-3 text-sm font-bold text-clay-700" role="alert">{error}</p>}
     </div>
   );
 }
-
-import { useEffect } from "react";
