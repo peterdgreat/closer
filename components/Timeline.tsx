@@ -529,9 +529,10 @@ export function Timeline({
                                         onClick={() => choosePeriod(period)}
                                         className={cn("min-h-tap rounded-lg px-2 py-2 text-xs font-bold", selectedPeriod === period.key ? "bg-forest-100 text-forest-800 ring-1 ring-forest-700" : "bg-white text-ink-700 ring-1 ring-cream-200")}
                                         aria-pressed={selectedPeriod === period.key}
+                                        aria-label={`${monthLabel(period.month)} ${period.year}, ${period.count} photos and videos`}
                                       >
                                         {monthLabel(period.month, "short")}
-                                        <span className="mt-0.5 block text-[10px] font-semibold text-ink-500">{period.count}</span>
+                                        <span className="mt-0.5 block text-[10px] font-semibold text-ink-500">{period.count} items</span>
                                       </button>
                                     ))}
                                   </div>

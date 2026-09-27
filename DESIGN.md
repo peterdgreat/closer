@@ -18,7 +18,7 @@ The `/home` route remains the authenticated memories entry point, but its visual
 
 Chapters are displayed newest first while each chapter's memories remain ordered by `occurred_at`. The subtle rail is decorative; the chapter title, age, and date range provide the accessible chronology.
 
-The sticky period navigator uses the authenticated `/api/moments/periods` endpoint for year/month/count metadata. Selecting a period updates `/home?year=YYYY&month=M`, loads that period if it is outside the current page, and scrolls to its chapter. Intersection observation updates the URL while the user browses manually. Empty months are omitted from the picker.
+The sticky period navigator uses the authenticated `/api/moments/periods` endpoint for year/month/media-item counts based on each moment's `occurred_at`. Badges count the individual photos and videos displayed in Memory Lane, not grouped moment rows. Selecting a period updates `/home?year=YYYY&month=M`, loads that period if it is outside the current page, and scrolls to its chapter. Intersection observation updates the URL while the user browses manually. Empty months are omitted from the picker.
 
 Older memories load automatically through an intersection sentinel before the end of the visible story. The continuation query uses `occurred_at DESC, id DESC` with a compound cursor, merges by moment id, and keeps existing content visible if a request fails. A delayed photo-grid skeleton avoids flicker on fast connections; a focusable fallback control remains available for keyboard and assistive-technology users.
 
