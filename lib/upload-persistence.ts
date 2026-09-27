@@ -1,0 +1,294 @@
+export type PersistedUploadItem = {
+  id: string;
+  name: string;
+  type: string;
+  size: number;
+  lastModified: number;
+  contentHash: string;
+  kind: "moment_image" | "moment_video";
+  occurredAt: string;
+  uploaded?: {
+    objectKey: string;
+    mimeType: string;
+    size: number;
+    kind: "moment_image" | "moment_video";
+    contentHash?: string;
+    hashAlgorithm?: "sha256";
+  };
+  orphanKeys: string[];
+};
+
+export type PersistedUploadJob = {
+  id: string;
+  userId: string;
+  familyId: string;
+  childId: string;
+  occurredAt: string;
+  caption?: string;
+  items: PersistedUploadItem[];
+  status: "queued" | "uploading" | "completed" | "failed" | "needs_file";
+  error?: string;
+  updatedAt: number;
+};
+
+export type RestoredUpload = {
+  job: PersistedUploadJob;
+  files: Map<string, File>;
+};
+
+const DATABASE_NAME = "closer-upload-recovery";
+const DATABASE_VERSION = 1;
+const JOBS_STORE = "jobs";
+const FILES_STORE = "files";
+const PERSISTENCE_REQUESTED_KEY = "closer-upload-persistence-requested";
+const FALLBACK_INDEX_KEY = "closer-upload-recovery-index";
+const RECOVERY_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
+
+function fallbackJobKey(id: string): string {
+  return `closer-upload-job:${id}`;
+}
+
+function saveFallbackJob(job: PersistedUploadJob) {
+  if (typeof localStorage === "undefined") return;
+  localStorage.setItem(fallbackJobKey(job.id), JSON.stringify(job));
+  const ids = new Set<string>(JSON.parse(localStorage.getItem(FALLBACK_INDEX_KEY) ?? "[]") as string[]);
+  ids.add(job.id);
+  localStorage.setItem(FALLBACK_INDEX_KEY, JSON.stringify([...ids]));
+}
+
+function deleteFallbackJob(id: string) {
+  if (typeof localStorage === "undefined") return;
+  localStorage.removeItem(fallbackJobKey(id));
+  const ids = (JSON.parse(localStorage.getItem(FALLBACK_INDEX_KEY) ?? "[]") as string[]).filter((savedId) => savedId !== id);
+  localStorage.setItem(FALLBACK_INDEX_KEY, JSON.stringify(ids));
+}
+
+function openDatabase(): Promise<IDBDatabase> {
+  if (!("indexedDB" in globalThis)) return Promise.reject(new Error("Local upload recovery is unavailable"));
+  return new Promise((resolve, reject) => {
+    const request = indexedDB.open(DATABASE_NAME, DATABASE_VERSION);
+    request.onupgradeneeded = () => {
+      const database = request.result;
+      if (!database.objectStoreNames.contains(JOBS_STORE)) database.createObjectStore(JOBS_STORE, { keyPath: "id" });
+      if (!database.objectStoreNames.contains(FILES_STORE)) database.createObjectStore(FILES_STORE, { keyPath: "key" });
+    };
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error ?? new Error("Local upload recovery is unavailable"));
+    request.onblocked = () => reject(new Error("Close another Closer tab to enable upload recovery"));
+  });
+}
+
+function requestResult<T>(request: IDBRequest<T>): Promise<T> {
+  return new Promise((resolve, reject) => {
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error ?? new Error("Could not save upload recovery data"));
+  });
+}
+
+function transactionDone(transaction: IDBTransaction): Promise<void> {
+  return new Promise((resolve, reject) => {
+    transaction.oncomplete = () => resolve();
+    transaction.onerror = () => reject(transaction.error ?? new Error("Could not save upload recovery data"));
+    transaction.onabort = () => reject(transaction.error ?? new Error("Could not save upload recovery data"));
+  });
+}
+
+async function requestPersistentStorage(): Promise<void> {
+  if (typeof window === "undefined" || !navigator.storage?.persist) return;
+  if (localStorage.getItem(PERSISTENCE_REQUESTED_KEY)) return;
+  localStorage.setItem(PERSISTENCE_REQUESTED_KEY, "1");
+  try {
+    await navigator.storage.persist();
+  } catch {
+    // Quota estimates are still used if the browser declines persistence.
+  }
+}
+
+export async function persistUploadJob(params: {
+  job: PersistedUploadJob;
+  files: Map<string, File>;
+}): Promise<{ recoverableIds: Set<string>; persistenceAvailable: boolean }> {
+  const recoverableIds = new Set<string>();
+  let persistenceAvailable = true;
+  try {
+    await requestPersistentStorage();
+    const estimate = await navigator.storage?.estimate?.();
+    const available = estimate?.quota != null && estimate.usage != null
+      ? Math.max(0, estimate.quota - estimate.usage)
+      : Number.POSITIVE_INFINITY;
+    let remaining = available;
+    const database = await openDatabase();
+    try {
+      for (const item of params.job.items) {
+        const file = params.files.get(item.id);
+        if (!file) continue;
+        if (file.size > remaining) continue;
+        try {
+          const transaction = database.transaction(FILES_STORE, "readwrite");
+          transaction.objectStore(FILES_STORE).put({
+            key: `${params.job.id}:${item.id}`,
+            jobId: params.job.id,
+            itemId: item.id,
+            blob: file,
+          });
+          await transactionDone(transaction);
+          recoverableIds.add(item.id);
+          remaining -= file.size;
+        } catch {
+          persistenceAvailable = false;
+          break;
+        }
+      }
+      const storedJob = {
+        ...params.job,
+        status: params.job.items.every((item) => recoverableIds.has(item.id) || item.uploaded)
+          ? "queued"
+          : "needs_file",
+        updatedAt: Date.now(),
+      } satisfies PersistedUploadJob;
+      const transaction = database.transaction(JOBS_STORE, "readwrite");
+      transaction.objectStore(JOBS_STORE).put(storedJob);
+      await transactionDone(transaction);
+    } finally {
+      database.close();
+    }
+  } catch {
+    persistenceAvailable = false;
+    const storedJob = {
+      ...params.job,
+      status: "needs_file" as const,
+      updatedAt: Date.now(),
+    };
+    try {
+      saveFallbackJob(storedJob);
+    } catch {
+      // Surface as non-recoverable in the current tab; no bytes or secrets are persisted here.
+    }
+  }
+  return { recoverableIds, persistenceAvailable };
+}
+
+export async function updatePersistedUploadJob(job: PersistedUploadJob): Promise<void> {
+  const snapshot = { ...job, updatedAt: Date.now() };
+  try {
+    saveFallbackJob(snapshot);
+  } catch {
+    // IndexedDB remains the preferred metadata store.
+  }
+  try {
+    const database = await openDatabase();
+    try {
+      const transaction = database.transaction(JOBS_STORE, "readwrite");
+      transaction.objectStore(JOBS_STORE).put(snapshot);
+      await transactionDone(transaction);
+    } finally {
+      database.close();
+    }
+  } catch {
+    // In-memory queue remains usable if persistence becomes unavailable mid-upload.
+  }
+}
+
+export async function storeRecoveredUploadFile(jobId: string, itemId: string, file: File): Promise<void> {
+  const database = await openDatabase();
+  try {
+    const transaction = database.transaction(FILES_STORE, "readwrite");
+    transaction.objectStore(FILES_STORE).put({ key: `${jobId}:${itemId}`, jobId, itemId, blob: file });
+    await transactionDone(transaction);
+  } finally {
+    database.close();
+  }
+}
+
+export async function listPersistedUploads(userId: string, familyId: string): Promise<RestoredUpload[]> {
+  let database: IDBDatabase | null = null;
+  try {
+    database = await openDatabase();
+  } catch {
+    database = null;
+  }
+  const fallbackJobs: PersistedUploadJob[] = [];
+  try {
+    const ids = JSON.parse(localStorage.getItem(FALLBACK_INDEX_KEY) ?? "[]") as string[];
+    for (const id of ids) {
+      const value = localStorage.getItem(fallbackJobKey(id));
+      if (value) fallbackJobs.push(JSON.parse(value) as PersistedUploadJob);
+    }
+  } catch {
+    // Ignore corrupt fallback metadata and rely on IndexedDB, if available.
+  }
+  if (!database) {
+    return fallbackJobs
+      .filter((job) => job.userId === userId && job.familyId === familyId && job.status !== "completed")
+      .map((job) => ({ job: { ...job, status: "needs_file" }, files: new Map() }));
+  }
+  try {
+    const read = database.transaction([JOBS_STORE, FILES_STORE], "readonly");
+    const jobs = await requestResult(read.objectStore(JOBS_STORE).getAll()) as PersistedUploadJob[];
+    const jobsById = new Map(jobs.map((job) => [job.id, job]));
+    for (const job of fallbackJobs) if (!jobsById.has(job.id)) jobsById.set(job.id, job);
+    const allJobs = [...jobsById.values()];
+    const files = await requestResult(read.objectStore(FILES_STORE).getAll()) as { key: string; jobId: string; itemId: string; blob: Blob }[];
+    await transactionDone(read);
+    const blobsByJob = new Map<string, Map<string, File>>();
+    for (const entry of files) {
+      const values = blobsByJob.get(entry.jobId) ?? new Map<string, File>();
+      const meta = allJobs.find((job) => job.id === entry.jobId)?.items.find((item) => item.id === entry.itemId);
+      if (meta) values.set(entry.itemId, new File([entry.blob], meta.name, { type: meta.type, lastModified: meta.lastModified }));
+      blobsByJob.set(entry.jobId, values);
+    }
+
+    const result: RestoredUpload[] = [];
+    for (const job of allJobs) {
+      if (job.userId !== userId || job.familyId !== familyId) continue;
+      if (Date.now() - job.updatedAt > RECOVERY_RETENTION_MS) {
+        await deletePersistedUploadJob(job.id);
+        continue;
+      }
+      if (job.status === "completed") {
+        await deletePersistedUploadJob(job.id);
+        continue;
+      }
+      const recovered = blobsByJob.get(job.id) ?? new Map<string, File>();
+      const missing = job.items.some((item) => !item.uploaded && !recovered.has(item.id));
+      result.push({
+        job: { ...job, status: missing ? "needs_file" : "queued" },
+        files: recovered,
+      });
+    }
+    return result;
+  } finally {
+    database.close();
+  }
+}
+
+export async function deletePersistedUploadJob(jobId: string): Promise<void> {
+  deleteFallbackJob(jobId);
+  let database: IDBDatabase;
+  try {
+    database = await openDatabase();
+  } catch {
+    return;
+  }
+  try {
+    const transaction = database.transaction([JOBS_STORE, FILES_STORE], "readwrite");
+    transaction.objectStore(JOBS_STORE).delete(jobId);
+    const files = transaction.objectStore(FILES_STORE);
+    const all = await requestResult(files.getAll()) as { key: string; jobId: string }[];
+    for (const file of all) if (file.jobId === jobId) files.delete(file.key);
+    await transactionDone(transaction);
+  } finally {
+    database.close();
+  }
+}
+
+export async function deletePersistedUploadFile(jobId: string, itemId: string): Promise<void> {
+  const database = await openDatabase();
+  try {
+    const transaction = database.transaction(FILES_STORE, "readwrite");
+    transaction.objectStore(FILES_STORE).delete(`${jobId}:${itemId}`);
+    await transactionDone(transaction);
+  } finally {
+    database.close();
+  }
+}

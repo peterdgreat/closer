@@ -53,7 +53,7 @@ export async function signAndUploadMomentFile(params: {
   contentHash: string;
   kind: "moment_image" | "moment_video";
   onProgress?: (percent: number) => void;
-  onSigned?: (upload: SignedMomentUpload) => void;
+  onSigned?: (upload: SignedMomentUpload) => void | Promise<void>;
 }): Promise<SignedMomentUpload> {
   const payload = await fetchApi<{
     upload?: SignedMomentUpload & { uploadUrl: string };
@@ -74,7 +74,15 @@ export async function signAndUploadMomentFile(params: {
   }, "Could not prepare this memory");
   const signed = payload.upload;
   if (!signed) throw new Error(payload.error || "Could not prepare this memory");
-  params.onSigned?.(signed);
+  await params.onSigned?.({
+    objectKey: signed.objectKey,
+    mimeType: signed.mimeType,
+    size: signed.size,
+    kind: signed.kind,
+    authorization: signed.authorization,
+    contentHash: params.contentHash,
+    hashAlgorithm: "sha256",
+  });
 
   await new Promise<void>((resolve, reject) => {
     const request = new XMLHttpRequest();

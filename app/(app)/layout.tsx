@@ -24,7 +24,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         </div>
       </header>
       
-      <MemoryUploadQueueProvider>
+      <MemoryUploadQueueProvider userId={family?.userId ?? null} familyId={family?.familyId ?? null}>
         <div className="relative z-0">
           {children}
         </div>
