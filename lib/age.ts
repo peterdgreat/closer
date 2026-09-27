@@ -143,14 +143,12 @@ export function occurredAtValidationMessage(
   return `Memory date can't be before ${childName} was born.`;
 }
 
-/**
- * Friendly quick-preset values for the "When did this happen?" picker.
- * Values are ISO strings in the browser's local date (midnight local), which
- * the supabase timestamptz column will store correctly as UTC boundaries.
- */
+/** Friendly quick-preset values for the "When did this happen?" picker. */
 export type OccurredPreset = "today" | "yesterday" | "custom";
 
 export function presetDate(preset: OccurredPreset, now = new Date()): Date {
+  if (preset === "today") return new Date(now);
+
   const localMidnight = new Date(
     now.getFullYear(),
     now.getMonth(),
@@ -160,7 +158,6 @@ export function presetDate(preset: OccurredPreset, now = new Date()): Date {
     0,
     0,
   );
-  if (preset === "today") return localMidnight;
   if (preset === "yesterday") return new Date(localMidnight.getTime() - DAY_MS);
   return localMidnight;
 }

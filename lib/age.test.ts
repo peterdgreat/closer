@@ -159,12 +159,15 @@ describe("validateOccurredAt — memory date guardrails", () => {
 describe("presetDate — date presets for the upload picker", () => {
   const now = new Date("2026-09-06T14:30:00Z");
 
-  it("today returns local noon of the same day", () => {
-    const d = presetDate("today", now);
-    expect(d.getFullYear()).toBe(2026);
-    expect(d.getMonth()).toBe(8);
-    expect(d.getDate()).toBe(6);
-    expect(d.getHours()).toBe(12);
+  it("today returns the current instant and passes validation, even in the morning", () => {
+    const morning = new Date(2026, 8, 6, 8, 30);
+    const d = presetDate("today", morning);
+    expect(d).toEqual(morning);
+    expect(validateOccurredAt({
+      occurredAt: d,
+      childDateOfBirth: "2026-08-15",
+      now: morning,
+    }).ok).toBe(true);
   });
 
   it("yesterday returns local noon of the previous day", () => {
