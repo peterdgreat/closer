@@ -1,5 +1,18 @@
 # Changelog
 
+## V0.2 (in progress)
+
+- Added a multi-select Memory Inbox entry point alongside individual Add Memory.
+- Added EXIF capture-date suggestions for supported JPEG/PNG/WebP images, with file modification time and current-time fallbacks.
+- Added deterministic same-day photo grouping with a 90-minute gap and an eight-photo limit; videos remain individual memories.
+- Added lightweight review for date correction, removal, optional captions, splitting, and same-day photo-group combining.
+- Added probable duplicate warnings based on size, MIME type, and nearby existing capture date; duplicates are never silently skipped.
+- Added a two-group concurrent upload queue with per-file presigned URLs, real XHR progress, bounded retries, offline waiting, and partial batch success.
+- Added idempotent server finalization, cleanup on partial finalization failure, and a child/family ownership trigger.
+- Added limited local interruption recovery metadata; selected file bytes cannot be restored after closing the browser.
+- Added upload architecture and schema documentation.
+- Video transcoding, generated posters, true background uploads, and real-device throughput measurements remain unverified or out of scope.
+
 ## V0.1.4
 
 - Reframed the primary memories experience as Memory Lane.

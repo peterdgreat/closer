@@ -88,6 +88,8 @@ export function Timeline({
   const [selectedPeriod, setSelectedPeriod] = useState<string | null>(null);
   const [pendingJump, setPendingJump] = useState<string | null>(null);
   const [showScrollTop, setShowScrollTop] = useState(false);
+  const [newMemoriesReady, setNewMemoriesReady] = useState(0);
+  const updatesSince = useRef(new Date().toISOString());
   const initialLoadStarted = useRef(false);
   const periodObserver = useRef<IntersectionObserver | null>(null);
   const olderMemorySentinel = useRef<HTMLDivElement | null>(null);
@@ -120,11 +122,17 @@ export function Timeline({
     return () => window.clearTimeout(timer);
   }, [loading, moments.length]);
 
-  const loadPage = useCallback(async (period?: MemoryPeriod) => {
-    if (loadingRef.current || (!period && !hasMore)) return;
+  const loadPage = useCallback(async (period?: MemoryPeriod, refresh = false) => {
+    if (loadingRef.current || (!period && !hasMore && !refresh)) return;
     loadingRef.current = true;
     setLoading(true);
     setError(null);
+    if (refresh) {
+      setMoments([]);
+      setUrls({});
+      setCursor(null);
+      setHasMore(true);
+    }
     const supabase = createClient();
 
     let query = supabase
@@ -141,7 +149,7 @@ export function Timeline({
       const start = `${period.year}-${String(period.month).padStart(2, "0")}-01T00:00:00.000Z`;
       const endDate = new Date(Date.UTC(period.year, period.month, 1));
       query = query.gte("occurred_at", start).lt("occurred_at", endDate.toISOString());
-    } else if (cursor) {
+    } else if (cursor && !refresh) {
       query = query.or(
         `occurred_at.lt.${cursor.occurredAt},and(occurred_at.eq.${cursor.occurredAt},id.lt.${cursor.id})`,
       );
@@ -239,6 +247,57 @@ export function Timeline({
     setLoading(false);
     loadingRef.current = false;
   }, [cursor, familyId, childId, hasMore, childDateOfBirth, childName]);
+
+  const refreshTimeline = useCallback(() => {
+    if (loadingRef.current) return;
+    updatesSince.current = new Date().toISOString();
+    setNewMemoriesReady(0);
+    void loadPage(undefined, true);
+    const params = new URLSearchParams({ familyId, childId });
+    void fetchApi<{ periods: MemoryPeriod[] }>(`/api/moments/periods?${params.toString()}`, {}, "Could not load date navigation")
+      .then(({ periods: available }) => setPeriods(available))
+      .catch(() => setError("Could not refresh memory dates"));
+  }, [childId, familyId, loadPage]);
+
+  useEffect(() => {
+    const onMemoryAdded = () => {
+      setNewMemoriesReady((count) => count + 1);
+    };
+    window.addEventListener("closer:memory-added", onMemoryAdded);
+    let active = true;
+    const checkForUpdates = async () => {
+      if (!active || document.visibilityState !== "visible") return;
+      const params = new URLSearchParams({
+        familyId,
+        childId,
+        since: updatesSince.current,
+      });
+      try {
+        const { count } = await fetchApi<{ count: number }>(
+          `/api/moments/updates?${params.toString()}`,
+          {},
+          "Could not check for new memories",
+        );
+        if (active && count > 0) {
+          setNewMemoriesReady((current) => Math.max(current, count));
+        }
+      } catch {
+        // A later poll can retry; do not interrupt timeline browsing.
+      }
+    };
+    const onVisibilityChange = () => {
+      if (document.visibilityState === "visible") void checkForUpdates();
+    };
+    void checkForUpdates();
+    const poll = window.setInterval(() => void checkForUpdates(), 30_000);
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    return () => {
+      active = false;
+      window.clearInterval(poll);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+      window.removeEventListener("closer:memory-added", onMemoryAdded);
+    };
+  }, [childId, familyId]);
 
   useEffect(() => {
     if (initialLoadStarted.current) return;
@@ -374,6 +433,16 @@ export function Timeline({
     return (
       <div className="mt-4">
         {featuredAside ? <div className="mb-6 px-5">{featuredAside}</div> : null}
+        {newMemoriesReady > 0 && (
+          <div className="mx-5 mb-5 border-l-4 border-forest-700 bg-white px-4 py-3">
+            <p role="status" aria-live="polite" className="text-sm font-bold text-ink-800">
+              {newMemoriesReady} {newMemoriesReady === 1 ? "new memory is" : "new memories are"} ready.
+            </p>
+            <button type="button" onClick={refreshTimeline} disabled={loading} className="mt-2 min-h-11 rounded-lg px-3 text-sm font-extrabold text-forest-800 hover:bg-forest-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-forest-700 disabled:opacity-60">
+              Refresh Memory Lane
+            </button>
+          </div>
+        )}
         <EmptyState
           title="Your family's story starts here ❤️"
           description={`Add ${childName}'s first memory so your family can share the moment.`}
@@ -386,6 +455,16 @@ export function Timeline({
 
   return (
     <section className="mt-4 px-5 pb-12" aria-live="polite">
+      {newMemoriesReady > 0 && (
+        <div className="mb-5 border-l-4 border-forest-700 bg-white px-4 py-3">
+          <p role="status" aria-live="polite" className="text-sm font-bold text-ink-800">
+            {newMemoriesReady} {newMemoriesReady === 1 ? "new memory is" : "new memories are"} ready.
+          </p>
+          <button type="button" onClick={refreshTimeline} disabled={loading} className="mt-2 min-h-11 rounded-lg px-3 text-sm font-extrabold text-forest-800 hover:bg-forest-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-forest-700 disabled:opacity-60">
+            Refresh Memory Lane
+          </button>
+        </div>
+      )}
       {loading && moments.length === 0 ? (
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-3" aria-label="Loading memories">
           {[1, 2, 3, 4, 5, 6].map((i) => <Skeleton key={i} className="aspect-square rounded-2xl" />)}

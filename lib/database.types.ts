@@ -149,6 +149,7 @@ export type Database = {
           created_at: string;
           updated_at: string;
           deleted_at: string | null;
+          import_id: string | null;
         };
         Insert: {
           id?: string;
@@ -160,12 +161,14 @@ export type Database = {
           created_at?: string;
           updated_at?: string;
           deleted_at?: string | null;
+          import_id?: string | null;
         };
         Update: {
           caption?: string | null;
           occurred_at?: string;
           updated_at?: string;
           deleted_at?: string | null;
+          import_id?: string | null;
         };
         Relationships: [];
       };

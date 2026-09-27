@@ -1,0 +1,61 @@
+import { describe, expect, it } from "vitest";
+import { analyzeSelectedFiles, groupImportItems, parseExifDate, type ImportItem } from "./memory-import";
+
+function item(id: string, type: string, time: string): ImportItem {
+  const date = new Date(time);
+  return {
+    id,
+    file: new File([id], id, { type, lastModified: date.getTime() }),
+    occurredAt: date,
+    captureSource: "file",
+    duplicate: false,
+  };
+}
+
+describe("Memory Inbox import planner", () => {
+  it("applies embedded EXIF timezone offsets", () => {
+    expect(parseExifDate("2026:09:20 10:00:00", "+02:00")?.toISOString())
+      .toBe("2026-09-20T08:00:00.000Z");
+  });
+
+  it("groups photo bursts by day and 90-minute proximity, capped at eight photos", () => {
+    const items = Array.from({ length: 9 }, (_, index) =>
+      item(`photo-${index}`, "image/jpeg", `2026-09-20T10:${String(index * 5).padStart(2, "0")}:00`),
+    );
+    items.push(item("later", "image/jpeg", "2026-09-20T13:00:00"));
+
+    expect(groupImportItems(items).map((group) => group.items.length)).toEqual([8, 1, 1]);
+  });
+
+  it("keeps videos as individual memories", () => {
+    const groups = groupImportItems([
+      item("photo-a", "image/jpeg", "2026-09-20T10:00:00"),
+      item("video", "video/mp4", "2026-09-20T10:05:00"),
+      item("photo-b", "image/jpeg", "2026-09-20T10:10:00"),
+    ]);
+    expect(groups.map((group) => group.items.map(({ id }) => id))).toEqual([
+      ["photo-a"],
+      ["video"],
+      ["photo-b"],
+    ]);
+  });
+
+  it("flags probable duplicates without removing either file", async () => {
+    const captured = new Date("2026-09-20T10:00:00").getTime();
+    const first = new File(["same"], "first.jpg", { type: "image/jpeg", lastModified: captured });
+    const second = new File(["same"], "renamed.jpg", { type: "image/jpeg", lastModified: captured });
+    const result = await analyzeSelectedFiles([first, second], new Date("2026-09-27T09:00:00"));
+
+    expect(result.items).toHaveLength(2);
+    expect(result.items.map(({ duplicate }) => duplicate)).toEqual([false, true]);
+  });
+
+  it("reports unsupported files instead of failing the full selection", async () => {
+    const result = await analyzeSelectedFiles([
+      new File(["ok"], "photo.jpg", { type: "image/jpeg" }),
+      new File(["no"], "animation.gif", { type: "image/gif" }),
+    ]);
+    expect(result.items).toHaveLength(1);
+    expect(result.unsupported).toHaveLength(1);
+  });
+});

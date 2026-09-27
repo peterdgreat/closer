@@ -1,6 +1,14 @@
 # Closer V0.1.4 Design Notes
 
+## V0.2 Memory Inbox
+
+The Add Memory route keeps the existing individual flow and offers a separate Choose from Library path. The inbox reviews proposed memories as dated groups, shows only a small grid of lazy-loaded previews, and keeps corrections optional. Each group can be split or combined with the next same-day photo group when it stays within the existing media limit. Video groups remain separate.
+
+Upload progress is a compact shell-level surface, not a blocking dialog. It reports byte progress from the browser's upload event, pauses visibly while offline, and explains that a full browser close may interrupt selected files. Buttons and date controls retain visible focus and touch-sized hit areas.
+
 ## Memory Lane
+
+Completed imports do not reload Memory Lane automatically. Each completion increments a polite live notice with an explicit “Refresh Memory Lane” button; the parent chooses when to load the new memories and updated period counts. Other family members with Memory Lane open receive the same notice through a 30-second authenticated count check; it does not include media details and does not refresh their timeline.
 
 The `/home` route remains the authenticated memories entry point, but its visual language is now a chronological journey. `lib/memory-lane.ts` derives chapters from the child's date of birth and each memory's `occurred_at` value:
 

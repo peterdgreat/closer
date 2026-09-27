@@ -8,9 +8,67 @@ type SignResponse = {
     mimeType: string;
     size: number;
     kind: UploadKind;
+    authorization?: string;
   }[];
   error?: string;
 };
+
+export type SignedMomentUpload = Omit<SignResponse["uploads"][number], "uploadUrl">;
+
+export async function signAndUploadMomentFile(params: {
+  importId: string;
+  familyId: string;
+  childId: string;
+  file: File;
+  kind: "moment_image" | "moment_video";
+  onProgress?: (percent: number) => void;
+  onSigned?: (upload: SignedMomentUpload) => void;
+}): Promise<SignedMomentUpload> {
+  const payload = await fetchApi<{
+    upload?: SignedMomentUpload & { uploadUrl: string };
+    error?: string;
+  }>("/api/moments/import/sign", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      importId: params.importId,
+      familyId: params.familyId,
+      childId: params.childId,
+      kind: params.kind,
+      mimeType: params.file.type,
+      size: params.file.size,
+    }),
+  }, "Could not prepare this memory");
+  const signed = payload.upload;
+  if (!signed) throw new Error(payload.error || "Could not prepare this memory");
+  params.onSigned?.(signed);
+
+  await new Promise<void>((resolve, reject) => {
+    const request = new XMLHttpRequest();
+    request.open("PUT", signed.uploadUrl);
+    request.setRequestHeader("Content-Type", params.file.type);
+    request.upload.onprogress = (event) => {
+      if (event.lengthComputable) {
+        params.onProgress?.(Math.round((event.loaded / event.total) * 100));
+      }
+    };
+    request.onload = () => {
+      if (request.status >= 200 && request.status < 300) resolve();
+      else reject(new Error("Couldn't upload this memory."));
+    };
+    request.onerror = () => reject(new Error("Network error. Check your connection and try again."));
+    request.onabort = () => reject(new Error("Upload paused. Try again when you're ready."));
+    request.send(params.file);
+  });
+
+  return {
+    objectKey: signed.objectKey,
+    mimeType: signed.mimeType,
+    size: signed.size,
+    kind: signed.kind,
+    authorization: signed.authorization,
+  };
+}
 
 export async function uploadFilesToR2(params: {
   familyId: string;

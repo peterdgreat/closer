@@ -78,3 +78,9 @@ Database migrations must preserve existing user data.
 Security and privacy are especially important because this application stores children's photos and videos.
 
 Every new version must be backwards compatible with the functionality delivered in previous versions unless explicitly stated otherwise.
+
+## V0.2 — Effortless Memories
+
+V0.2 extends the existing Add Memory flow with a parent-controlled Memory Inbox. Parents can select multiple supported photos and videos, review deterministic date-based groups, correct dates, remove items, and add the groups to Memory Lane. Existing individual memory creation remains available.
+
+The inbox never scans the camera roll or uploads unselected media. It does not use AI, face recognition, public media URLs, or automatic backup. See [ARCHITECTURE.md](ARCHITECTURE.md) for metadata precedence, grouping, queue behavior, and known browser limitations.
