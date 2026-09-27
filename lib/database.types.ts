@@ -185,6 +185,7 @@ export type Database = {
           created_at: string;
           content_hash: string | null;
           hash_algorithm: string | null;
+          placeholder_data_url: string | null;
         };
         Insert: {
           moment_id: string;
@@ -196,6 +197,7 @@ export type Database = {
           sort_order?: number;
           content_hash?: string | null;
           hash_algorithm?: string | null;
+          placeholder_data_url?: string | null;
         };
         Update: {
           mime_type?: string;
@@ -203,6 +205,7 @@ export type Database = {
           sort_order?: number;
           content_hash?: string | null;
           hash_algorithm?: string | null;
+          placeholder_data_url?: string | null;
         };
         Relationships: [];
       };

@@ -110,6 +110,7 @@ function toPersistedJob(job: Job, userId: string): PersistedUploadJob {
         kind: item.kind,
         contentHash: item.contentHash,
         hashAlgorithm: "sha256",
+        previewDataUrl: item.uploaded.previewDataUrl,
       } : undefined,
       orphanKeys: item.orphanKeys,
     })),
@@ -302,6 +303,7 @@ export function MemoryUploadQueueProvider({ children, userId, familyId }: {
           contentHash,
           hashAlgorithm: "sha256" as const,
           authorization: result.authorization,
+          placeholderDataUrl: result.previewDataUrl,
         };
       });
       finalizing = true;

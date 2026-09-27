@@ -14,6 +14,7 @@ export type PersistedUploadItem = {
     kind: "moment_image" | "moment_video";
     contentHash?: string;
     hashAlgorithm?: "sha256";
+    previewDataUrl?: string;
   };
   orphanKeys: string[];
 };

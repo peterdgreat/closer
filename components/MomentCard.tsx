@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useMemo, useState } from "react";
+import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { REACTION_EMOJIS, type ReactionEmoji } from "@/lib/database.types";
 import type { TimelineMoment } from "@/components/Timeline";
@@ -24,7 +24,8 @@ function wasEdited(createdAt: string, updatedAt: string | null): boolean {
 
 import { MediaViewer } from "@/components/ui/MediaViewer";
 import { Toast, useToast } from "@/components/ui/Toast";
-import { MessageCircle, Heart, Trash2, Edit3, X } from "lucide-react";
+import { fetchViewUrls } from "@/lib/upload-client";
+import { MessageCircle, Heart, Trash2, Edit3, X, Play } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 export function MomentCard({
@@ -61,6 +62,9 @@ export function MomentCard({
   const [viewerIndex, setViewerIndex] = useState<number | null>(null);
   const [commentsOpen, setCommentsOpen] = useState(false);
   const [reactionsOpen, setReactionsOpen] = useState(false);
+  const [displayReadyKeys, setDisplayReadyKeys] = useState<Set<string>>(new Set());
+  const [inPrefetchZone, setInPrefetchZone] = useState(false);
+  const cardRef = useRef<HTMLElement | null>(null);
 
   const counts = useMemo(() => {
     const next: Record<ReactionEmoji, number> = { "❤️": 0, "😍": 0, "😂": 0, "🥹": 0 };
@@ -75,15 +79,69 @@ export function MomentCard({
   const galleryMedia = displayMedia ?? moment.media;
   const reactionSummary = Object.entries(counts).filter(([, count]) => count > 0);
 
+  useEffect(() => {
+    const card = cardRef.current;
+    if (!card) return;
+    const connection = (navigator as Navigator & {
+      connection?: { effectiveType?: string; saveData?: boolean };
+    }).connection;
+    const viewportMultiplier = connection?.saveData || connection?.effectiveType === "2g"
+      ? 0.75
+      : connection?.effectiveType === "3g"
+        ? 1.5
+        : 2.5;
+    const rootMargin = `${Math.round(window.innerHeight * viewportMultiplier)}px 0px`;
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (entry?.isIntersecting) setInPrefetchZone(true);
+      },
+      { rootMargin, threshold: 0 },
+    );
+    observer.observe(card);
+    return () => observer.disconnect();
+  }, []);
+
+  useEffect(() => {
+    if (!inPrefetchZone) return;
+    for (const item of galleryMedia) {
+      const url = urls[item.object_key];
+      if (!url) continue;
+      const preload = new Image();
+      preload.decoding = "async";
+      preload.src = url;
+    }
+  }, [galleryMedia, inPrefetchZone, urls]);
+
+  useEffect(() => {
+    if (viewerIndex === null || moment.media.length === 0) return;
+    let active = true;
+    void fetchViewUrls(moment.family_id, moment.media.map((item) => item.object_key), { purpose: "display" })
+      .then((displayUrls) => {
+        if (active) {
+          setDisplayReadyKeys(new Set(moment.media.map((item) => item.object_key)));
+          onNewUrls?.(displayUrls);
+        }
+      })
+      .catch(() => {
+        // The thumbnail or original URL remains usable if the display variant is unavailable.
+      });
+    return () => {
+      active = false;
+    };
+  }, [moment.family_id, moment.media, onNewUrls, viewerIndex]);
+
   const viewerMedia = useMemo(() => {
     return moment.media
-      .map((m) => ({
-        id: m.id,
-        url: urls[m.object_key] || "",
-        kind: m.kind as "image" | "video",
-      }))
+      .map((m) => {
+        const isVideo = m.kind === "video";
+        return {
+          id: m.id,
+          url: urls[m.object_key] || "",
+          kind: isVideo && !displayReadyKeys.has(m.object_key) ? "image" as const : m.kind as "image" | "video",
+        };
+      })
       .filter((m) => m.url);
-  }, [moment.media, urls]);
+  }, [displayReadyKeys, moment.media, urls]);
 
   async function setReaction(emoji: ReactionEmoji) {
     const supabase = createClient();
@@ -174,7 +232,7 @@ export function MomentCard({
 
   return (
     <>
-      <article className={cn("group relative min-w-0", featured && "col-span-2 sm:col-span-3", className)}>
+      <article ref={cardRef} className={cn("group relative min-w-0", featured && "col-span-2 sm:col-span-3", className)}>
         <button
           type="button"
           className={cn(
@@ -194,36 +252,38 @@ export function MomentCard({
                   )}
                 >
                   {src ? (
-                    item.kind === "video" ? (
-                      <div className="flex h-full w-full items-center justify-center bg-black">
-                        <video
-                          src={src}
-                          className={cn(
-                            "h-full w-full object-cover opacity-80",
-                            featured ? "object-top" : "object-center",
-                          )}
-                        />
-                        {featured ? null : (
-                          <div className="absolute inset-0 flex items-center justify-center">
-                            <div className="flex h-12 w-12 items-center justify-center rounded-full bg-white/20 backdrop-blur-md">
-                              <div className="ml-1 h-0 w-0 border-b-[8px] border-l-[14px] border-t-[8px] border-b-transparent border-l-white border-t-transparent" />
-                            </div>
-                          </div>
-                        )}
-                      </div>
-                    ) : (
-                      // eslint-disable-next-line @next/next/no-img-element
+                    <>
+                      {item.placeholder_data_url && (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img src={item.placeholder_data_url} alt="" aria-hidden="true" className="absolute inset-0 h-full w-full scale-105 object-cover blur-md" />
+                      )}
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
                       <img
                         src={src}
                         alt=""
+                        loading={featured || inPrefetchZone ? "eager" : "lazy"}
+                        decoding="async"
+                        fetchPriority={featured ? "high" : "auto"}
+                        sizes="(max-width: 768px) 50vw, (max-width: 1200px) 33vw, 25vw"
                         className={cn(
-                          "h-full w-full object-cover",
+                          "relative h-full w-full object-cover transition-opacity duration-300 motion-reduce:transition-none",
                           featured ? "object-top" : "object-center",
                         )}
                       />
-                    )
+                    </>
                   ) : (
-                    <div className="h-full w-full animate-shimmer" />
+                    item.placeholder_data_url ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img src={item.placeholder_data_url} alt="" aria-hidden="true" className="h-full w-full scale-105 object-cover blur-md" />
+                    ) : <div className="h-full w-full animate-shimmer" />
+                  )}
+
+                  {item.kind === "video" && (
+                    <div className="absolute inset-0 flex items-center justify-center">
+                      <div className="flex h-12 w-12 items-center justify-center rounded-full bg-black/35 text-white backdrop-blur-md">
+                        <Play className="ml-1 h-5 w-5 fill-current" aria-hidden="true" />
+                      </div>
+                    </div>
                   )}
 
                   {featured && (

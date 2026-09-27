@@ -41,9 +41,24 @@ export function MediaViewer({ isOpen, onClose, media, initialIndex = 0 }: MediaV
     };
   }, [isOpen, handleKeyDown]);
 
+  useEffect(() => {
+    if (!isOpen) return;
+    const adjacentIndexes = [currentIndex - 1, currentIndex + 1]
+      .filter((index) => index >= 0 && index < media.length);
+    const images = adjacentIndexes
+      .map((index) => media[index])
+      .filter((item): item is { id: string; url: string; kind: "image" | "video" } => item?.kind === "image");
+    for (const image of images) {
+      const preload = new Image();
+      preload.decoding = "async";
+      preload.src = image.url;
+    }
+  }, [currentIndex, isOpen, media]);
+
   if (!isOpen) return null;
 
   const current = media[currentIndex];
+  if (!current) return null;
 
   return (
     <div className="fixed inset-0 z-[100] flex items-center justify-center bg-ink-900/95 backdrop-blur-sm">
@@ -83,6 +98,8 @@ export function MediaViewer({ isOpen, onClose, media, initialIndex = 0 }: MediaV
               src={current.url}
               controls
               autoPlay
+              preload="metadata"
+              playsInline
               className="max-h-full max-w-full rounded-lg"
             />
           ) : (
@@ -90,6 +107,9 @@ export function MediaViewer({ isOpen, onClose, media, initialIndex = 0 }: MediaV
             <img
               src={current.url}
               alt=""
+              loading="eager"
+              decoding="async"
+              fetchPriority="high"
               className="max-h-full max-w-full rounded-lg object-contain shadow-2xl"
             />
           )}

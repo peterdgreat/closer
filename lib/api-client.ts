@@ -22,7 +22,7 @@ export async function fetchApi<T>(
 ): Promise<T> {
   let response: Response;
   try {
-    response = await fetch(input, init);
+    response = await fetch(input, { ...init, credentials: init.credentials ?? "include" });
   } catch {
     throw new Error("Network error. Check your connection and try again.");
   }

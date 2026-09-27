@@ -6,6 +6,7 @@ import { deleteR2Objects } from "@/lib/r2-cleanup";
 import { occurredAtValidationMessage, validateOccurredAt } from "@/lib/age";
 import { verifyUploadAuthorization } from "@/lib/upload-auth";
 import { requireEnv } from "@/lib/env";
+import { mediaPosterKey } from "@/lib/media-variants";
 
 export const runtime = "nodejs";
 
@@ -17,6 +18,7 @@ const itemSchema = z.object({
   contentHash: z.string().regex(/^[0-9a-f]{64}$/),
   hashAlgorithm: z.literal("sha256"),
   authorization: z.string().min(20).max(200),
+  placeholderDataUrl: z.string().regex(/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/).max(5000).optional(),
 });
 
 const bodySchema = z.object({
@@ -40,7 +42,12 @@ async function cleanupUnattachedObjects(
     .in("object_key", objectKeys);
   if (error) return;
   const linkedKeys = new Set((linked ?? []).map((row) => row.object_key));
-  await deleteR2Objects(objectKeys.filter((key) => !linkedKeys.has(key)));
+  const candidates = objectKeys
+    .filter((key) => !linkedKeys.has(key))
+    .flatMap((key) => key.includes("/videos/")
+      ? [key, mediaPosterKey(key)]
+      : [key, `${key.replace(/\.[^/.]+$/, "")}-thumbnail.jpg`, `${key.replace(/\.[^/.]+$/, "")}-display.jpg`]);
+  await deleteR2Objects(candidates);
 }
 
 function importMigrationMissing(error: { code?: string; message?: string }): boolean {
@@ -171,6 +178,7 @@ export async function POST(request: Request) {
     sort_order: index,
     content_hash: item.contentHash,
     hash_algorithm: item.hashAlgorithm,
+    placeholder_data_url: item.placeholderDataUrl ?? null,
   })));
 
   if (mediaError) {

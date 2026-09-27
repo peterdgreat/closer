@@ -9,7 +9,7 @@ import type { MediaKind, ReactionEmoji } from "@/lib/database.types";
 import { fetchViewUrls } from "@/lib/upload-client";
 import { createClient } from "@/lib/supabase/client";
 import { ArrowUp, Camera, AlertCircle } from "lucide-react";
-import { groupMemoryLane } from "@/lib/memory-lane";
+import { compareMemoryOrder, groupMemoryLane } from "@/lib/memory-lane";
 import { cn } from "@/lib/utils";
 import { fetchApi } from "@/lib/api-client";
 
@@ -44,7 +44,7 @@ export type TimelineMoment = {
   updated_at: string | null;
   creator_id: string;
   creator_name: string;
-  media: { id: string; object_key: string; kind: MediaKind; mime_type: string }[];
+  media: { id: string; object_key: string; kind: MediaKind; mime_type: string; placeholder_data_url: string | null }[];
   reactions: { user_id: string; emoji: ReactionEmoji }[];
   comments: {
     id: string;
@@ -175,7 +175,7 @@ export function Timeline({
     const creatorIds = [...new Set(page.map((row) => row.creator_id))];
 
     const [{ data: media }, { data: reactions }, { data: comments }, { data: profiles }] = await Promise.all([
-      supabase.from("media").select("id, moment_id, object_key, kind, mime_type").in("moment_id", ids).order("sort_order"),
+      supabase.from("media").select("id, moment_id, object_key, kind, mime_type, placeholder_data_url").in("moment_id", ids).order("sort_order"),
       supabase.from("reactions").select("moment_id, user_id, emoji").in("moment_id", ids),
       supabase.from("comments").select("id, moment_id, user_id, body, created_at").in("moment_id", ids).order("created_at"),
       supabase.from("profiles").select("id, display_name").in("id", creatorIds),
@@ -210,6 +210,7 @@ export function Timeline({
           object_key: item.object_key,
           kind: item.kind,
           mime_type: item.mime_type,
+          placeholder_data_url: item.placeholder_data_url,
         })),
       reactions: (reactions ?? [])
         .filter((item) => item.moment_id === row.id)
@@ -225,20 +226,10 @@ export function Timeline({
         })),
     }));
 
-    const keys = nextMoments.flatMap((moment) => moment.media.map((item) => item.object_key));
-    try {
-      const signed = await fetchViewUrls(familyId, keys);
-      setUrls((current) => ({ ...current, ...signed }));
-    } catch (urlError) {
-      setError(urlError instanceof Error ? urlError.message : "Could not load photos");
-    }
-
     setMoments((current) => {
       const byId = new Map(current.map((moment) => [moment.id, moment]));
       for (const moment of nextMoments) byId.set(moment.id, moment);
-      return [...byId.values()].sort((a, b) =>
-        a.occurred_at < b.occurred_at ? 1 : -1,
-      );
+      return [...byId.values()].sort(compareMemoryOrder);
     });
     if (!period) {
       const last = page[page.length - 1];
@@ -246,6 +237,11 @@ export function Timeline({
     }
     setLoading(false);
     loadingRef.current = false;
+
+    const keys = nextMoments.flatMap((moment) => moment.media.map((item) => item.object_key));
+    void fetchViewUrls(familyId, keys, { purpose: "thumbnail" })
+      .then((signed) => setUrls((current) => ({ ...current, ...signed })))
+      .catch((urlError) => setError(urlError instanceof Error ? urlError.message : "Could not load photos"));
   }, [cursor, familyId, childId, hasMore, childDateOfBirth, childName]);
 
   const refreshTimeline = useCallback(() => {
@@ -327,11 +323,20 @@ export function Timeline({
   useEffect(() => {
     const sentinel = olderMemorySentinel.current;
     if (!sentinel || !hasMore) return;
+    const connection = (navigator as Navigator & {
+      connection?: { effectiveType?: string; saveData?: boolean };
+    }).connection;
+    const viewportMultiplier = connection?.saveData || connection?.effectiveType === "2g"
+      ? 1
+      : connection?.effectiveType === "3g"
+        ? 1.75
+        : 2.5;
+    const rootMargin = `${Math.round(window.innerHeight * viewportMultiplier)}px 0px`;
     const observer = new IntersectionObserver(
       ([entry]) => {
         if (entry?.isIntersecting) void loadPage();
       },
-      { rootMargin: "900px 0px", threshold: 0 },
+      { rootMargin, threshold: 0 },
     );
     observer.observe(sentinel);
     return () => observer.disconnect();
@@ -341,7 +346,7 @@ export function Timeline({
     setMoments((current) =>
       current
         .map((m) => (m.id === updated.id ? updated : m))
-        .sort((a, b) => (a.occurred_at < b.occurred_at ? 1 : -1)),
+        .sort(compareMemoryOrder),
     );
     void onMomentChanged?.();
   }
@@ -376,6 +381,13 @@ export function Timeline({
   const updatePeriodUrl = useCallback((period: MemoryPeriod) => {
     router.replace(`/home?year=${period.year}&month=${period.month}`, { scroll: false });
   }, [router]);
+
+  function updatePassivePeriodUrl(period: MemoryPeriod) {
+    const url = new URL(window.location.href);
+    url.searchParams.set("year", String(period.year));
+    url.searchParams.set("month", String(period.month));
+    window.history.replaceState(window.history.state, "", url);
+  }
 
   function scrollToPeriod(period: MemoryPeriod) {
     const section = document.querySelector<HTMLElement>(`[data-memory-periods~="${period.key}"]`);
@@ -421,13 +433,13 @@ export function Timeline({
         const period = periods.find((item) => item.key === key);
         if (!period || period.key === selectedPeriod) return;
         setSelectedPeriod(period.key);
-        updatePeriodUrl(period);
+        updatePassivePeriodUrl(period);
       },
       { rootMargin: "-18% 0px -62% 0px", threshold: 0 },
     );
     sections.forEach((section) => periodObserver.current?.observe(section));
     return () => periodObserver.current?.disconnect();
-  }, [chapters, periods, selectedPeriod, updatePeriodUrl]);
+  }, [chapters, periods, selectedPeriod]);
 
   if (moments.length === 0 && !loading && !error) {
     return (

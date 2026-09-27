@@ -1,12 +1,60 @@
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
-import { signViewUrl } from "@/lib/r2";
+import { ensureImageVariant, headObject, signViewUrl } from "@/lib/r2";
 import { parseJson } from "@/lib/http";
+import { isVideoObjectKey, mediaPosterKey, mediaVariantKey, stripVariantSuffix } from "@/lib/media-variants";
 
 const bodySchema = z.object({
   familyId: z.string().uuid().optional(),
+  purpose: z.enum(["original", "thumbnail", "display"]).optional().default("original"),
   objectKeys: z.array(z.string().min(8).max(512)).min(1).max(40),
 });
+
+export const runtime = "nodejs";
+
+async function mapWithConcurrency<T>(items: string[], worker: (item: string) => Promise<T>, limit: number): Promise<T[]> {
+  const results: T[] = [];
+  let nextIndex = 0;
+  async function consume() {
+    while (nextIndex < items.length) {
+      const index = nextIndex;
+      nextIndex += 1;
+      results[index] = await worker(items[index]);
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, () => consume()));
+  return results;
+}
+
+async function requestedVariantKey(originalKey: string, purpose: "original" | "thumbnail" | "display"): Promise<string> {
+  if (purpose === "original") return originalKey;
+  if (isVideoObjectKey(originalKey)) return purpose === "thumbnail" ? mediaPosterKey(originalKey) : originalKey;
+  return mediaVariantKey(originalKey, purpose);
+}
+
+async function ensureRequestedVariant(
+  originalKey: string,
+  variantKey: string,
+  purpose: "thumbnail" | "display",
+): Promise<boolean> {
+  if (purpose === "thumbnail") {
+    try {
+      await headObject(variantKey);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+  if (isVideoObjectKey(originalKey)) {
+    try {
+      await headObject(variantKey);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+  return ensureImageVariant(originalKey, variantKey, purpose);
+}
 
 export async function POST(request: Request) {
   const supabase = await createClient();
@@ -20,7 +68,7 @@ export async function POST(request: Request) {
   const parsed = await parseJson(request, bodySchema);
   if ("response" in parsed) return parsed.response;
 
-  const { familyId, objectKeys } = parsed.data;
+  const { familyId, objectKeys, purpose } = parsed.data;
   const urls: Record<string, string> = {};
 
   const familyPrefix = familyId ? `families/${familyId}/` : null;
@@ -30,9 +78,10 @@ export async function POST(request: Request) {
   const userAvatarKeys: string[] = [];
 
   for (const key of objectKeys) {
-    if (familyPrefix && key.startsWith(familyPrefix)) {
+    const normalizedKey = stripVariantSuffix(key);
+    if (familyPrefix && normalizedKey.startsWith(familyPrefix)) {
       familyKeys.push(key);
-    } else if (key.startsWith(userAvatarPrefix)) {
+    } else if (normalizedKey.startsWith(userAvatarPrefix)) {
       userAvatarKeys.push(key);
     } else {
       return Response.json({ error: "Not allowed" }, { status: 403 });
@@ -48,11 +97,12 @@ export async function POST(request: Request) {
       return Response.json({ error: "Not allowed" }, { status: 403 });
     }
 
+    const originalKeys = familyKeys.map((key) => stripVariantSuffix(key));
     const { data: mediaRows } = await supabase
       .from("media")
       .select("object_key")
       .eq("family_id", familyId)
-      .in("object_key", familyKeys);
+      .in("object_key", originalKeys);
 
     const { data: children } = await supabase
       .from("children")
@@ -64,12 +114,20 @@ export async function POST(request: Request) {
       ...(children ?? []).map((row) => row.profile_image_key).filter((key): key is string => Boolean(key)),
     ]);
 
-    for (const key of familyKeys) {
-      if (!allowed.has(key)) {
-        return Response.json({ error: "Not allowed" }, { status: 403 });
-      }
-      urls[key] = await signViewUrl(key);
+    if (familyKeys.some((key) => !allowed.has(stripVariantSuffix(key)))) {
+      return Response.json({ error: "Not allowed" }, { status: 403 });
     }
+
+    await mapWithConcurrency(familyKeys, async (key) => {
+      const originalKey = stripVariantSuffix(key);
+      const variantKey = await requestedVariantKey(originalKey, purpose);
+      const variantReady = purpose !== "original"
+        ? await ensureRequestedVariant(originalKey, variantKey, purpose)
+        : true;
+      if (variantReady || purpose === "original" || !isVideoObjectKey(originalKey)) {
+        urls[originalKey] = await signViewUrl(variantReady ? variantKey : originalKey);
+      }
+    }, 4);
   }
 
   if (userAvatarKeys.length > 0) {
@@ -84,12 +142,20 @@ export async function POST(request: Request) {
         .filter((key): key is string => Boolean(key)),
     );
 
-    for (const key of userAvatarKeys) {
-      if (!allowed.has(key)) {
-        return Response.json({ error: "Not allowed" }, { status: 403 });
-      }
-      urls[key] = await signViewUrl(key);
+    if (userAvatarKeys.some((key) => !allowed.has(stripVariantSuffix(key)))) {
+      return Response.json({ error: "Not allowed" }, { status: 403 });
     }
+
+    await mapWithConcurrency(userAvatarKeys, async (key) => {
+      const originalKey = stripVariantSuffix(key);
+      const variantKey = await requestedVariantKey(originalKey, purpose);
+      const variantReady = purpose !== "original"
+        ? await ensureRequestedVariant(originalKey, variantKey, purpose)
+        : true;
+      if (variantReady || purpose === "original" || !isVideoObjectKey(originalKey)) {
+        urls[originalKey] = await signViewUrl(variantReady ? variantKey : originalKey);
+      }
+    }, 4);
   }
 
   return Response.json({ urls });
