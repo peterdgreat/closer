@@ -57,6 +57,7 @@ export function markArchiveDuplicates(
 }
 
 const GROUP_GAP_MS = 90 * 60 * 1000;
+const HASH_CONCURRENCY = 2;
 
 export function parseExifDate(value: unknown, offset?: unknown): Date | null {
   if (value instanceof Date && Number.isFinite(value.getTime())) return value;
@@ -150,28 +151,33 @@ export async function analyzeSelectedFiles(
 
   const firstByHash = new Set<string>();
   const preparedItems: ImportItem[] = [];
-  for (let index = 0; index < items.length; index += 1) {
-    const item = items[index];
-    try {
-      item.contentHash = await hashFileSha256(item.file);
-      if (firstByHash.has(item.contentHash)) {
-        item.duplicateKind = "batch";
-        item.include = false;
+  for (let start = 0; start < items.length; start += HASH_CONCURRENCY) {
+    const batch = items.slice(start, start + HASH_CONCURRENCY);
+    const results = await Promise.all(batch.map(async (item) => {
+      try {
+        return { item, hash: await hashFileSha256(item.file) };
+      } catch {
+        return { item, hash: null };
+      }
+    }));
+    for (const { item, hash } of results) {
+      if (!hash) {
+        const reason = "We couldn't check this file for duplicates. You can continue without archive duplicate checking.";
+        item.preparationError = reason;
+        preparationErrors.push({ file: item.file, reason });
       } else {
-        firstByHash.add(item.contentHash);
+        item.contentHash = hash;
+        if (firstByHash.has(hash)) {
+          item.duplicateKind = "batch";
+          item.include = false;
+        } else {
+          firstByHash.add(hash);
+        }
       }
       preparedItems.push(item);
-    } catch {
-      const reason = "We couldn't check this file for duplicates. You can continue without archive duplicate checking.";
-      item.preparationError = reason;
-      preparationErrors.push({
-        file: item.file,
-        reason,
-      });
-      preparedItems.push(item);
-    } finally {
-      onHashProgress?.(index + 1, items.length);
+      onHashProgress?.(preparedItems.length, items.length);
     }
+    await new Promise<void>((resolve) => globalThis.setTimeout(resolve, 0));
   }
 
   return { items: preparedItems, unsupported, preparationErrors };

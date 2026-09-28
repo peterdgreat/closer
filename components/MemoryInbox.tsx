@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import Image from "next/image";
-import { useEffect, useMemo, useState, type ChangeEvent } from "react";
+import { useEffect, useRef, useState, type ChangeEvent } from "react";
 import { ArrowLeft, CalendarDays, Combine, Images, Plus, Split, Trash2, Video } from "lucide-react";
 import { analyzeSelectedFiles, groupImportItems, markArchiveDuplicates, type ImportGroup } from "@/lib/memory-import";
 import { IMAGE_MIME_TYPES, VIDEO_MIME_TYPES } from "@/lib/media";
@@ -54,19 +54,35 @@ export function MemoryInbox({
   const [error, setError] = useState<string | null>(null);
   const [added, setAdded] = useState(false);
   const [adding, setAdding] = useState(false);
-  const previews = useMemo(() => {
-    const urls = new Map<string, string>();
-    for (const group of groups) {
+  const previewUrls = useRef(new Map<string, string>());
+  const groupsRef = useRef(groups);
+  groupsRef.current = groups;
+  const previewSignature = groups.flatMap((group) => group.items.map((item) => item.id)).join("|");
+  const [, setPreviewVersion] = useState(0);
+
+  useEffect(() => {
+    const currentGroups = groupsRef.current;
+    const activeIds = new Set(currentGroups.flatMap((group) => group.items.map((item) => item.id)));
+    for (const [itemId, url] of previewUrls.current) {
+      if (!activeIds.has(itemId)) {
+        URL.revokeObjectURL(url);
+        previewUrls.current.delete(itemId);
+      }
+    }
+    for (const group of currentGroups) {
       for (const item of group.items) {
-        if (IMAGE_MIME_TYPES.includes(item.file.type as (typeof IMAGE_MIME_TYPES)[number])) {
-          urls.set(item.id, URL.createObjectURL(item.file));
+        if (IMAGE_MIME_TYPES.includes(item.file.type as (typeof IMAGE_MIME_TYPES)[number]) && !previewUrls.current.has(item.id)) {
+          previewUrls.current.set(item.id, URL.createObjectURL(item.file));
         }
       }
     }
-    return urls;
-  }, [groups]);
+    setPreviewVersion((version) => version + 1);
+  }, [previewSignature]);
 
-  useEffect(() => () => previews.forEach((url) => URL.revokeObjectURL(url)), [previews]);
+  useEffect(() => () => {
+    for (const url of previewUrls.current.values()) URL.revokeObjectURL(url);
+    previewUrls.current.clear();
+  }, []);
 
   async function onSelect(event: ChangeEvent<HTMLInputElement>) {
     const files = Array.from(event.target.files ?? []);
@@ -356,7 +372,7 @@ export function MemoryInbox({
                 <div className="mt-3 grid grid-cols-3 gap-2 sm:grid-cols-4">
                   {group.items.map((item) => (
                     <div key={item.id} className="relative aspect-square overflow-hidden rounded-lg bg-cream-100">
-                      {previews.has(item.id) ? <Image src={previews.get(item.id)!} alt="Selected photo" fill unoptimized sizes="(max-width: 640px) 33vw, 25vw" className="object-cover" /> : <div className="flex h-full flex-col items-center justify-center gap-1 text-forest-800"><Video className="h-6 w-6" /><span className="text-xs font-bold">Video</span></div>}
+                      {previewUrls.current.has(item.id) ? <Image src={previewUrls.current.get(item.id)!} alt="Selected photo" fill unoptimized sizes="(max-width: 640px) 33vw, 25vw" className="object-cover" /> : <div className="flex h-full flex-col items-center justify-center gap-1 text-forest-800"><Video className="h-6 w-6" /><span className="text-xs font-bold">Video</span></div>}
                       <button type="button" onClick={() => removeItem(group.id, item.id)} aria-label={`Remove selected ${kindName(item.file)}`} className="absolute right-1 top-1 flex h-11 w-11 items-center justify-center rounded-full bg-ink-900/75 text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-white"><Trash2 className="h-4 w-4" /></button>
                       {item.duplicateKind && <span className="absolute inset-x-1 bottom-1 rounded bg-white/95 px-2 py-1 text-center text-[10px] font-bold text-ink-900">{item.duplicateKind === "batch" ? "Duplicate in this selection" : `Already in Memory Lane · ${new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", year: "numeric" }).format(new Date(item.existingDate!))}`}</span>}
                     </div>
