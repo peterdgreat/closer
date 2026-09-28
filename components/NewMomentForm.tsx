@@ -341,6 +341,7 @@ export function NewMomentForm({
                   className="sr-only"
                   onChange={(e) => {
                     const files = Array.from(e.target.files ?? []);
+                    e.target.value = "";
                     resetDuplicateReview();
                     const newPhotos = files.filter(f =>
                       IMAGE_MIME_TYPES.includes(f.type as (typeof IMAGE_MIME_TYPES)[number])

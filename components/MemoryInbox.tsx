@@ -2,12 +2,13 @@
 
 import Link from "next/link";
 import Image from "next/image";
-import { useEffect, useMemo, useState, type ChangeEvent } from "react";
+import { useEffect, useRef, useState, type ChangeEvent } from "react";
 import { ArrowLeft, CalendarDays, Combine, Images, Plus, Split, Trash2, Video } from "lucide-react";
 import { analyzeSelectedFiles, groupImportItems, markArchiveDuplicates, type ImportGroup } from "@/lib/memory-import";
 import { IMAGE_MIME_TYPES, VIDEO_MIME_TYPES } from "@/lib/media";
 import { useMemoryUploadQueue, type QueueGroupInput } from "@/components/MemoryUploadQueue";
 import { checkExactDuplicates } from "@/lib/upload-client";
+import { hashFileSha256 } from "@/lib/content-hash";
 import { occurredAtValidationMessage, validateOccurredAt } from "@/lib/age";
 
 type ReviewGroup = ImportGroup & { caption: string };
@@ -43,7 +44,9 @@ export function MemoryInbox({
 }) {
   const { enqueue, ready: queueReady } = useMemoryUploadQueue();
   const [groups, setGroups] = useState<ReviewGroup[]>([]);
+  const [pendingFiles, setPendingFiles] = useState<File[]>([]);
   const [unsupported, setUnsupported] = useState<{ file: File; reason: string }[]>([]);
+  const [preparationErrors, setPreparationErrors] = useState<{ file: File; reason: string }[]>([]);
   const [analyzing, setAnalyzing] = useState(false);
   const [hashProgress, setHashProgress] = useState<{ completed: number; total: number } | null>(null);
   const [archiveCheckFailed, setArchiveCheckFailed] = useState(false);
@@ -51,26 +54,52 @@ export function MemoryInbox({
   const [error, setError] = useState<string | null>(null);
   const [added, setAdded] = useState(false);
   const [adding, setAdding] = useState(false);
-  const previews = useMemo(() => {
-    const urls = new Map<string, string>();
-    for (const group of groups) {
+  const previewUrls = useRef(new Map<string, string>());
+  const groupsRef = useRef(groups);
+  groupsRef.current = groups;
+  const previewSignature = groups.flatMap((group) => group.items.map((item) => item.id)).join("|");
+  const [, setPreviewVersion] = useState(0);
+
+  useEffect(() => {
+    const currentGroups = groupsRef.current;
+    const activeIds = new Set(currentGroups.flatMap((group) => group.items.map((item) => item.id)));
+    for (const [itemId, url] of previewUrls.current) {
+      if (!activeIds.has(itemId)) {
+        URL.revokeObjectURL(url);
+        previewUrls.current.delete(itemId);
+      }
+    }
+    for (const group of currentGroups) {
       for (const item of group.items) {
-        if (IMAGE_MIME_TYPES.includes(item.file.type as (typeof IMAGE_MIME_TYPES)[number])) {
-          urls.set(item.id, URL.createObjectURL(item.file));
+        if (IMAGE_MIME_TYPES.includes(item.file.type as (typeof IMAGE_MIME_TYPES)[number]) && !previewUrls.current.has(item.id)) {
+          previewUrls.current.set(item.id, URL.createObjectURL(item.file));
         }
       }
     }
-    return urls;
-  }, [groups]);
+    setPreviewVersion((version) => version + 1);
+  }, [previewSignature]);
 
-  useEffect(() => () => previews.forEach((url) => URL.revokeObjectURL(url)), [previews]);
+  useEffect(() => () => {
+    for (const url of previewUrls.current.values()) URL.revokeObjectURL(url);
+    previewUrls.current.clear();
+  }, []);
 
   async function onSelect(event: ChangeEvent<HTMLInputElement>) {
     const files = Array.from(event.target.files ?? []);
     event.target.value = "";
     if (!files.length) return;
+    if (process.env.NODE_ENV === "development") {
+      console.debug("[MemoryInbox] picker selection", files.map((file) => ({
+        name: file.name,
+        type: file.type,
+        size: file.size,
+        lastModified: file.lastModified,
+      })));
+    }
     setAnalyzing(true);
+    setPendingFiles(files);
     setError(null);
+    setPreparationErrors([]);
     setAdded(false);
     setContinueWithoutCheck(false);
     try {
@@ -87,13 +116,15 @@ export function MemoryInbox({
         }
       }
       setUnsupported((current) => [...current, ...analysis.unsupported]);
+      setPreparationErrors((current) => [...current, ...analysis.preparationErrors]);
       const proposed = groupImportItems(analysis.items).map((group) => ({ ...group, caption: "" }));
       setGroups((current) => [...current, ...proposed]);
-      await checkArchive(proposed.flatMap((group) => group.items));
-    } catch {
-      setError("We couldn't read those files. Please choose them again.");
+      await checkArchive(proposed.flatMap((group) => group.items).filter((item) => Boolean(item.contentHash)));
+    } catch (selectionError) {
+      setError(selectionError instanceof Error ? selectionError.message : "We couldn't prepare those files. Please choose them again.");
     } finally {
       setAnalyzing(false);
+      setPendingFiles([]);
       setHashProgress(null);
     }
   }
@@ -180,7 +211,25 @@ export function MemoryInbox({
   async function addToLane() {
     const hasUnchecked = groups.some((group) => group.items.some((item) => item.include && !item.archiveChecked));
     if (!queueReady || analyzing || adding || (archiveCheckFailed || hasUnchecked) && !continueWithoutCheck) return;
-    const queueGroups: QueueGroupInput[] = groups.filter((group) => group.items.some((item) => item.include)).map((group) => {
+    const uploadGroups = groups.map((group) => ({
+      ...group,
+      items: group.items.map((item) => ({ ...item })),
+    }));
+    if (continueWithoutCheck) {
+      try {
+        for (const group of uploadGroups) {
+          for (const item of group.items) {
+            if (!item.contentHash) item.contentHash = await hashFileSha256(item.file);
+            item.preparationError = undefined;
+          }
+        }
+        setPreparationErrors([]);
+      } catch {
+        setError("We still couldn't read one of the files for upload. Try selecting it again.");
+        return;
+      }
+    }
+    const queueGroups: QueueGroupInput[] = uploadGroups.filter((group) => group.items.some((item) => item.include)).map((group) => {
       const date = dateValue(group.occurredAt);
       const time = date === dateValue(new Date())
         ? timeValue(new Date())
@@ -209,6 +258,7 @@ export function MemoryInbox({
       await enqueue({ familyId, childId, groups: queueGroups });
       setGroups([]);
       setUnsupported([]);
+      setPreparationErrors([]);
       setAdded(true);
     } catch {
       setError("We couldn't prepare upload recovery. Your files are still selected; try again.");
@@ -246,6 +296,31 @@ export function MemoryInbox({
         <div className="mt-4 border-l-4 border-clay-500 bg-clay-50 px-4 py-3" role="status">
           <p className="font-bold text-ink-900">{unsupported.length} {unsupported.length === 1 ? "item can" : "items can"}’t be added</p>
           <ul className="mt-1 space-y-1 text-sm text-ink-700">{unsupported.slice(0, 5).map(({ file, reason }, index) => <li key={`${file.size}-${index}`}>{kindName(file)}: {reason}</li>)}</ul>
+        </div>
+      )}
+
+      {preparationErrors.length > 0 && (
+        <div className="mt-4 border-l-4 border-amber-500 bg-amber-50 px-4 py-3" role="alert">
+          <p className="font-bold text-ink-900">Duplicate checking could not finish for {preparationErrors.length} selected {preparationErrors.length === 1 ? "file" : "files"}.</p>
+          <p className="mt-1 text-sm text-ink-700">You can continue. We&apos;ll retry the local file fingerprint before uploading and skip the archive lookup.</p>
+          {!continueWithoutCheck && (
+            <button type="button" onClick={() => { setContinueWithoutCheck(true); setArchiveCheckFailed(false); setError(null); }} className="mt-2 min-h-11 rounded-lg px-3 text-sm font-bold text-forest-800 hover:bg-white">Continue without duplicate checking</button>
+          )}
+        </div>
+      )}
+
+      {pendingFiles.length > 0 && (
+        <div className="mt-6 rounded-xl border border-cream-300 bg-white px-4 py-4" role="status" aria-live="polite">
+          <p className="text-sm font-extrabold text-ink-900">Preparing {pendingFiles.length} selected {pendingFiles.length === 1 ? "item" : "items"}...</p>
+          <div className="mt-3 space-y-2">
+            {pendingFiles.map((file, index) => (
+              <div key={`${file.name}-${file.size}-${file.lastModified}-${index}`} className="flex items-center gap-3 rounded-lg bg-cream-50 px-3 py-2 text-sm">
+                <Video className="h-4 w-4 shrink-0 text-forest-800" aria-hidden="true" />
+                <span className="min-w-0 truncate font-semibold text-ink-800">{file.name}</span>
+                <span className="shrink-0 text-xs text-ink-500">{file.type || "unknown format"}</span>
+              </div>
+            ))}
+          </div>
         </div>
       )}
 
@@ -297,7 +372,7 @@ export function MemoryInbox({
                 <div className="mt-3 grid grid-cols-3 gap-2 sm:grid-cols-4">
                   {group.items.map((item) => (
                     <div key={item.id} className="relative aspect-square overflow-hidden rounded-lg bg-cream-100">
-                      {previews.has(item.id) ? <Image src={previews.get(item.id)!} alt="Selected photo" fill unoptimized sizes="(max-width: 640px) 33vw, 25vw" className="object-cover" /> : <div className="flex h-full flex-col items-center justify-center gap-1 text-forest-800"><Video className="h-6 w-6" /><span className="text-xs font-bold">Video</span></div>}
+                      {previewUrls.current.has(item.id) ? <Image src={previewUrls.current.get(item.id)!} alt="Selected photo" fill unoptimized sizes="(max-width: 640px) 33vw, 25vw" className="object-cover" /> : <div className="flex h-full flex-col items-center justify-center gap-1 text-forest-800"><Video className="h-6 w-6" /><span className="text-xs font-bold">Video</span></div>}
                       <button type="button" onClick={() => removeItem(group.id, item.id)} aria-label={`Remove selected ${kindName(item.file)}`} className="absolute right-1 top-1 flex h-11 w-11 items-center justify-center rounded-full bg-ink-900/75 text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-white"><Trash2 className="h-4 w-4" /></button>
                       {item.duplicateKind && <span className="absolute inset-x-1 bottom-1 rounded bg-white/95 px-2 py-1 text-center text-[10px] font-bold text-ink-900">{item.duplicateKind === "batch" ? "Duplicate in this selection" : `Already in Memory Lane · ${new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", year: "numeric" }).format(new Date(item.existingDate!))}`}</span>}
                     </div>

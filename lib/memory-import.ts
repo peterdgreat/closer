@@ -20,6 +20,7 @@ export type ImportItem = {
   include: boolean;
   archiveChecked: boolean;
   existingDate?: string;
+  preparationError?: string;
 };
 
 export type ImportGroup = {
@@ -31,6 +32,7 @@ export type ImportGroup = {
 export type ImportAnalysis = {
   items: ImportItem[];
   unsupported: { file: File; reason: string }[];
+  preparationErrors: { file: File; reason: string }[];
 };
 
 export type ExistingFingerprintMatch = { occurredAt: string; momentId: string };
@@ -55,6 +57,7 @@ export function markArchiveDuplicates(
 }
 
 const GROUP_GAP_MS = 90 * 60 * 1000;
+const HASH_CONCURRENCY = 2;
 
 export function parseExifDate(value: unknown, offset?: unknown): Date | null {
   if (value instanceof Date && Number.isFinite(value.getTime())) return value;
@@ -112,6 +115,7 @@ export async function analyzeSelectedFiles(
 ): Promise<ImportAnalysis> {
   const supported: File[] = [];
   const unsupported: ImportAnalysis["unsupported"] = [];
+  const preparationErrors: ImportAnalysis["preparationErrors"] = [];
 
   for (const file of files) {
     const kind = IMAGE_MIME_TYPES.includes(file.type as (typeof IMAGE_MIME_TYPES)[number])
@@ -146,19 +150,37 @@ export async function analyzeSelectedFiles(
   }
 
   const firstByHash = new Set<string>();
-  for (let index = 0; index < items.length; index += 1) {
-    const item = items[index];
-    item.contentHash = await hashFileSha256(item.file);
-    if (firstByHash.has(item.contentHash)) {
-      item.duplicateKind = "batch";
-      item.include = false;
-    } else {
-      firstByHash.add(item.contentHash);
+  const preparedItems: ImportItem[] = [];
+  for (let start = 0; start < items.length; start += HASH_CONCURRENCY) {
+    const batch = items.slice(start, start + HASH_CONCURRENCY);
+    const results = await Promise.all(batch.map(async (item) => {
+      try {
+        return { item, hash: await hashFileSha256(item.file) };
+      } catch {
+        return { item, hash: null };
+      }
+    }));
+    for (const { item, hash } of results) {
+      if (!hash) {
+        const reason = "We couldn't check this file for duplicates. You can continue without archive duplicate checking.";
+        item.preparationError = reason;
+        preparationErrors.push({ file: item.file, reason });
+      } else {
+        item.contentHash = hash;
+        if (firstByHash.has(hash)) {
+          item.duplicateKind = "batch";
+          item.include = false;
+        } else {
+          firstByHash.add(hash);
+        }
+      }
+      preparedItems.push(item);
+      onHashProgress?.(preparedItems.length, items.length);
     }
-    onHashProgress?.(index + 1, items.length);
+    await new Promise<void>((resolve) => globalThis.setTimeout(resolve, 0));
   }
 
-  return { items, unsupported };
+  return { items: preparedItems, unsupported, preparationErrors };
 }
 
 function sameLocalDay(left: Date, right: Date): boolean {

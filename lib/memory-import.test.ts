@@ -42,6 +42,17 @@ describe("Memory Inbox import planner", () => {
     ]);
   });
 
+  it("accepts supported MP4 and MOV videos as upload items", async () => {
+    const result = await analyzeSelectedFiles([
+      new File(["mp4"], "clip.mp4", { type: "video/mp4" }),
+      new File(["mov"], "clip.mov", { type: "video/quicktime" }),
+    ]);
+
+    expect(result.items).toHaveLength(2);
+    expect(result.items.map((item) => item.file.type)).toEqual(["video/mp4", "video/quicktime"]);
+    expect(result.unsupported).toHaveLength(0);
+  });
+
   it("matches archive duplicates by fingerprint regardless of proposed date", () => {
     const selected = item("hash-photo", "image/jpeg", "2026-09-21T10:00:00");
     const result = markArchiveDuplicates([selected], {
