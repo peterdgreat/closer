@@ -20,6 +20,7 @@ export type ImportItem = {
   include: boolean;
   archiveChecked: boolean;
   existingDate?: string;
+  preparationError?: string;
 };
 
 export type ImportGroup = {
@@ -31,6 +32,7 @@ export type ImportGroup = {
 export type ImportAnalysis = {
   items: ImportItem[];
   unsupported: { file: File; reason: string }[];
+  preparationErrors: { file: File; reason: string }[];
 };
 
 export type ExistingFingerprintMatch = { occurredAt: string; momentId: string };
@@ -112,6 +114,7 @@ export async function analyzeSelectedFiles(
 ): Promise<ImportAnalysis> {
   const supported: File[] = [];
   const unsupported: ImportAnalysis["unsupported"] = [];
+  const preparationErrors: ImportAnalysis["preparationErrors"] = [];
 
   for (const file of files) {
     const kind = IMAGE_MIME_TYPES.includes(file.type as (typeof IMAGE_MIME_TYPES)[number])
@@ -146,19 +149,32 @@ export async function analyzeSelectedFiles(
   }
 
   const firstByHash = new Set<string>();
+  const preparedItems: ImportItem[] = [];
   for (let index = 0; index < items.length; index += 1) {
     const item = items[index];
-    item.contentHash = await hashFileSha256(item.file);
-    if (firstByHash.has(item.contentHash)) {
-      item.duplicateKind = "batch";
-      item.include = false;
-    } else {
-      firstByHash.add(item.contentHash);
+    try {
+      item.contentHash = await hashFileSha256(item.file);
+      if (firstByHash.has(item.contentHash)) {
+        item.duplicateKind = "batch";
+        item.include = false;
+      } else {
+        firstByHash.add(item.contentHash);
+      }
+      preparedItems.push(item);
+    } catch {
+      const reason = "We couldn't check this file for duplicates. You can continue without archive duplicate checking.";
+      item.preparationError = reason;
+      preparationErrors.push({
+        file: item.file,
+        reason,
+      });
+      preparedItems.push(item);
+    } finally {
+      onHashProgress?.(index + 1, items.length);
     }
-    onHashProgress?.(index + 1, items.length);
   }
 
-  return { items, unsupported };
+  return { items: preparedItems, unsupported, preparationErrors };
 }
 
 function sameLocalDay(left: Date, right: Date): boolean {
