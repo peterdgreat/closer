@@ -14,6 +14,18 @@ interface MediaViewerProps {
 export function MediaViewer({ isOpen, onClose, media, initialIndex = 0 }: MediaViewerProps) {
   const [currentIndex, setCurrentIndex] = useState(initialIndex);
 
+  function logVideoEvent(event: string, mediaId: string) {
+    if (process.env.NODE_ENV === "development") {
+      console.debug(`[MediaViewer] ${event}`, { mediaId, currentIndex });
+    }
+  }
+
+  useEffect(() => {
+    if (isOpen && process.env.NODE_ENV === "development") {
+      console.debug("[MediaViewer] open", { mediaId: media[initialIndex]?.id, mediaCount: media.length });
+    }
+  }, [initialIndex, isOpen, media]);
+
   useEffect(() => {
     setCurrentIndex(initialIndex);
   }, [initialIndex]);
@@ -100,6 +112,16 @@ export function MediaViewer({ isOpen, onClose, media, initialIndex = 0 }: MediaV
               autoPlay
               preload="metadata"
               playsInline
+              onLoadStart={() => logVideoEvent("VIDEO_LOADSTART", current.id)}
+              onLoadedMetadata={() => logVideoEvent("VIDEO_LOADEDMETADATA", current.id)}
+              onCanPlay={() => logVideoEvent("VIDEO_CANPLAY", current.id)}
+              onPlaying={() => logVideoEvent("VIDEO_PLAYING", current.id)}
+              onWaiting={() => logVideoEvent("VIDEO_WAITING", current.id)}
+              onStalled={() => logVideoEvent("VIDEO_STALLED", current.id)}
+              onSuspend={() => logVideoEvent("VIDEO_SUSPEND", current.id)}
+              onAbort={() => logVideoEvent("VIDEO_ABORT", current.id)}
+              onEmptied={() => logVideoEvent("VIDEO_EMPTIED", current.id)}
+              onError={() => logVideoEvent("VIDEO_ERROR", current.id)}
               className="max-h-full max-w-full rounded-lg"
             />
           ) : (

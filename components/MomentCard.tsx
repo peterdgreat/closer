@@ -65,6 +65,7 @@ export function MomentCard({
   const [displayReadyKeys, setDisplayReadyKeys] = useState<Set<string>>(new Set());
   const [inPrefetchZone, setInPrefetchZone] = useState(false);
   const cardRef = useRef<HTMLElement | null>(null);
+  const displayRequestKey = useRef<string | null>(null);
 
   const counts = useMemo(() => {
     const next: Record<ReactionEmoji, number> = { "❤️": 0, "😍": 0, "😂": 0, "🥹": 0 };
@@ -103,7 +104,7 @@ export function MomentCard({
 
   useEffect(() => {
     if (!inPrefetchZone) return;
-    for (const item of galleryMedia) {
+    for (const item of galleryMedia.filter((item) => item.kind === "image")) {
       const url = urls[item.object_key];
       if (!url) continue;
       const preload = new Image();
@@ -114,6 +115,12 @@ export function MomentCard({
 
   useEffect(() => {
     if (viewerIndex === null || moment.media.length === 0) return;
+    const requestKey = moment.media.map((item) => item.object_key).join("|");
+    if (displayRequestKey.current === requestKey) return;
+    displayRequestKey.current = requestKey;
+    if (process.env.NODE_ENV === "development") {
+      console.debug("[MediaViewer] display URL request", { momentId: moment.id, mediaCount: moment.media.length });
+    }
     let active = true;
     void fetchViewUrls(moment.family_id, moment.media.map((item) => item.object_key), { purpose: "display" })
       .then((displayUrls) => {
@@ -128,7 +135,7 @@ export function MomentCard({
     return () => {
       active = false;
     };
-  }, [moment.family_id, moment.media, onNewUrls, viewerIndex]);
+  }, [moment.family_id, moment.id, moment.media, onNewUrls, viewerIndex]);
 
   const viewerMedia = useMemo(() => {
     return moment.media

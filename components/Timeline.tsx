@@ -356,9 +356,9 @@ export function Timeline({
     void onMomentChanged?.();
   }
 
-  function handleNewMediaUrls(newUrls: Record<string, string>) {
+  const handleNewMediaUrls = useCallback((newUrls: Record<string, string>) => {
     setUrls((current) => ({ ...current, ...newUrls }));
-  }
+  }, []);
 
   const chapters = useMemo(
     () => groupMemoryLane(moments, childDateOfBirth),
