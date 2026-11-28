@@ -41,3 +41,6 @@ next-env.d.ts
 
 # vercel
 .vercel
+
+# Generated Supabase CLI project linkage
+/supabase/.temp/
