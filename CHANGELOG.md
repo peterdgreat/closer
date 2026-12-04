@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Bound image and video preview decoding and video seeking to eight seconds per wait so a missing browser event lets memory finalization continue without that optional preview.
+- Wait for a decoded video frame before drawing previews and reuse the first frame when the seek position is zero.
+- Release media event listeners, timers, and object URLs after failures, and skip preview generation when a canvas context is unavailable.
+- Added regression coverage for stalled decoding, stalled or failed seeking, zero-duration video, unavailable canvas contexts, and successful previews.
+
 ## V0.2.2
 
 - Replaced metadata-based duplicate guesses with incremental SHA-256 fingerprints computed before upload.
