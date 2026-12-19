@@ -1,3 +1,4 @@
+import { observe } from "@/lib/operations";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 
@@ -8,6 +9,10 @@ const querySchema = z.object({
 });
 
 export async function GET(request: Request) {
+  return observe("timeline_poll", () => handle(request));
+}
+
+async function handle(request: Request) {
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return Response.json({ error: "Sign in required" }, { status: 401 });

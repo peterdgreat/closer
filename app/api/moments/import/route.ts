@@ -1,3 +1,4 @@
+import { observe } from "@/lib/operations";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { parseJson } from "@/lib/http";
@@ -30,6 +31,10 @@ const bodySchema = z.object({
 });
 
 export async function POST(request: Request) {
+  return observe("memory_finalize", () => handle(request));
+}
+
+async function handle(request: Request) {
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return Response.json({ error: "Sign in required" }, { status: 401 });

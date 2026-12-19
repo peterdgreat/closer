@@ -1,3 +1,4 @@
+import { observe } from "@/lib/operations";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { ensureImageVariant, headObject, signViewUrl } from "@/lib/r2";
@@ -57,6 +58,10 @@ async function ensureRequestedVariant(
 }
 
 export async function POST(request: Request) {
+  return observe("media_sign", () => handle(request));
+}
+
+async function handle(request: Request) {
   const supabase = await createClient();
   const {
     data: { user },
