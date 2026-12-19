@@ -35,4 +35,13 @@ select checks.require(count(*)=1 and min(caption)='B','B timeline') from public.
 select checks.require(count(*)=0,'B cannot read A media') from public.media;
 set local request.jwt.claim.sub='10000000-0000-4000-8000-000000000001';
 select checks.require(count(*)=1 and min(caption)='A' and bool_and(public.is_family_parent(family_id)),'A timeline') from public.moments;
+-- Leave the original media rows in place to simulate delayed storage cleanup.
+update public.moments set deleted_at=now() where caption='A';
+select checks.require(count(*)=1,'parent can still confirm soft delete')
+from public.moments where deleted_at is not null;
+select checks.require(count(*)=0,'parent cannot read deleted media') from public.media;
+set local request.jwt.claim.sub='10000000-0000-4000-8000-000000000003';
+select checks.require(count(*)=0,'relative cannot read deleted media') from public.media;
+reset role;
+select checks.require(count(*)=2,'files still pending cleanup') from public.media;
 rollback;

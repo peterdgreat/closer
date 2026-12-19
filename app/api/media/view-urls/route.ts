@@ -98,20 +98,29 @@ export async function POST(request: Request) {
     }
 
     const originalKeys = familyKeys.map((key) => stripVariantSuffix(key));
-    const { data: mediaRows } = await supabase
+    const { data: mediaRows, error: mediaError } = await supabase
       .from("media")
-      .select("object_key")
+      .select("object_key, moments!inner(id)")
+      .eq("moments.family_id", familyId)
+      .is("moments.deleted_at", null)
       .eq("family_id", familyId)
       .in("object_key", originalKeys);
 
-    const { data: children } = await supabase
+    const { data: children, error: childError } = await supabase
       .from("children")
       .select("profile_image_key")
       .eq("family_id", familyId);
 
+    if (mediaError || childError) {
+      return Response.json({ error: "Could not verify media access" }, { status: 503 });
+    }
+
+    // A child profile reference must never authorize a memory object.
     const allowed = new Set<string>([
-      ...(mediaRows ?? []).map((row) => row.object_key),
-      ...(children ?? []).map((row) => row.profile_image_key).filter((key): key is string => Boolean(key)),
+      ...(mediaRows ?? []).map((row) => row.object_key)
+        .filter((key) => key.startsWith(`${familyPrefix}moments/`) || key.startsWith(`${familyPrefix}videos/`)),
+      ...(children ?? []).map((row) => row.profile_image_key).filter((key): key is string =>
+        !!key && key.startsWith(`families/${familyId}/children/`)),
     ]);
 
     if (familyKeys.some((key) => !allowed.has(stripVariantSuffix(key)))) {
@@ -158,5 +167,5 @@ export async function POST(request: Request) {
     }, 4);
   }
 
-  return Response.json({ urls });
+  return Response.json({ urls }, { headers: { "Cache-Control": "private, no-store" } });
 }
