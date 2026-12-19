@@ -97,13 +97,19 @@ export async function signUploadUrl(objectKey: string, mimeType: string): Promis
   return stripChecksumParams(url);
 }
 
-export async function signViewUrl(objectKey: string): Promise<string> {
+// Keep credentials request-scoped and defer setup until a key passes authorization.
+export function createViewSigner() {
+  let client: S3Client | undefined;
+  return (objectKey: string) => signViewUrl(client ??= r2Client(), objectKey);
+}
+
+async function signViewUrl(client: S3Client, objectKey: string): Promise<string> {
   const command = new GetObjectCommand({
     Bucket: bucket(),
     Key: objectKey,
     ChecksumMode: undefined,
   });
-  const url = await getSignedUrl(r2Client(), command, {
+  const url = await getSignedUrl(client, command, {
     expiresIn: SIGNED_VIEW_TTL_SECONDS,
     unhoistableHeaders: new Set(["x-amz-checksum-mode"]),
   });

@@ -1,7 +1,7 @@
 import { observe } from "@/lib/operations";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
-import { ensureImageVariant, headObject, signViewUrl } from "@/lib/r2";
+import { ensureImageVariant, headObject, createViewSigner } from "@/lib/r2";
 import { parseJson } from "@/lib/http";
 import { isVideoObjectKey, mediaPosterKey, mediaVariantKey, stripVariantSuffix } from "@/lib/media-variants";
 
@@ -74,6 +74,7 @@ async function handle(request: Request) {
   if ("response" in parsed) return parsed.response;
 
   const { familyId, objectKeys, purpose } = parsed.data;
+  const signViewUrl = createViewSigner();
   const urls: Record<string, string> = {};
 
   const familyPrefix = familyId ? `families/${familyId}/` : null;
