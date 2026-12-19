@@ -39,7 +39,7 @@ export async function parseJson<T extends z.ZodTypeAny>(
   const parsed = schema.safeParse(body);
   if (!parsed.success) {
     return {
-      response: apiError("Invalid request", 400, { issues: parsed.error.flatten() }),
+      response: apiError("Invalid request", 400, { issues: z.flattenError(parsed.error) }),
     };
   }
   return { data: parsed.data };
