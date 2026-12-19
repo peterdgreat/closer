@@ -1,3 +1,4 @@
+import { FamilyPicker } from "@/components/FamilyPicker";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { getCurrentFamily } from "@/lib/family";
@@ -8,6 +9,14 @@ export default async function FamilyPage() {
   if (!family) redirect("/onboarding");
 
   const supabase = await createClient();
+  const [{ data: families }, { data: children }] = await Promise.all([
+    supabase.from("families").select("id,name").order("name"),
+    supabase.from("children").select("id,name,family_id").order("name"),
+  ]);
+  const choices = (children ?? []).map(child => ({
+    child: child.id, family: child.family_id,
+    label: (families?.find(item => item.id === child.family_id)?.name ?? "Family") + " · " + child.name,
+  }));
   const { data: members } = await supabase
     .from("family_members")
     .select("id, user_id, role, relationship, created_at")
@@ -37,6 +46,7 @@ export default async function FamilyPage() {
       <p className="mt-2 text-lg text-ink-700">
         {family.child ? `Private family space for ${family.child.name}.` : "Private family space."}
       </p>
+      {choices.length > 1 && <FamilyPicker current={family.child?.id ?? ""} choices={choices} />}
       <FamilyManager
         familyId={family.familyId}
         childName={family.child?.name ?? null}

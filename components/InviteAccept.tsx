@@ -1,13 +1,12 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
+import { selectFamily } from "@/app/select-family";
 import { createClient } from "@/lib/supabase/client";
 import { Toast, useToast } from "@/components/ui/Toast";
 import { LogIn, UserPlus } from "lucide-react";
 
 export function InviteAccept({ token }: { token: string }) {
-  const router = useRouter();
   const { toast, showToast, hideToast } = useToast();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -23,11 +22,10 @@ export function InviteAccept({ token }: { token: string }) {
     setError(null);
     try {
       const supabase = createClient();
-      const { error: acceptError } = await supabase.rpc("accept_invite", { p_token: token });
+      const { data: joined, error: acceptError } = await supabase.rpc("accept_invite", { p_token: token });
       if (acceptError) throw acceptError;
-      showToast("Joined family successfully!");
-      router.replace("/home");
-      router.refresh();
+      const selected = joined && await selectFamily(joined).catch(() => false);
+      window.location.replace(selected ? "/home" : "/family");
     } catch (acceptError) {
       const message = acceptError instanceof Error ? acceptError.message : "Could not join family";
       setError(message);

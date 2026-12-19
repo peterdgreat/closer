@@ -1,3 +1,5 @@
+import { cookies } from "next/headers";
+import { chooseMembership } from "./family-choice";
 import { createClient } from "@/lib/supabase/server";
 import type { FamilyRole } from "@/lib/database.types";
 
@@ -37,8 +39,8 @@ export async function getCurrentFamily(): Promise<CurrentFamily | null> {
 
   if (!memberships || memberships.length === 0) return null;
 
-  const preferred =
-    memberships.find((row) => row.role === "parent") ?? memberships[0];
+  const [owner, selected, childId] = (await cookies()).get("closer-space")?.value.split(".") ?? [];
+  const preferred = chooseMembership(memberships, owner === user.id ? selected : undefined);
 
   const { data: familyRow } = await supabase
     .from("families")
@@ -48,13 +50,13 @@ export async function getCurrentFamily(): Promise<CurrentFamily | null> {
 
   const familyName = familyRow?.name;
 
-  const { data: child } = await supabase
+  const { data: children } = await supabase
     .from("children")
     .select("id, name, date_of_birth, profile_image_key")
     .eq("family_id", preferred.family_id)
     .order("created_at", { ascending: true })
-    .limit(1)
-    .maybeSingle();
+    .order("id", { ascending: true });
+  const child = children?.find(row => owner === user.id && row.id === childId) ?? children?.[0] ?? null;
 
   return {
     familyId: preferred.family_id,

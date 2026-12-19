@@ -62,10 +62,21 @@ export function MomentCard({
   const [viewerIndex, setViewerIndex] = useState<number | null>(null);
   const [commentsOpen, setCommentsOpen] = useState(false);
   const [reactionsOpen, setReactionsOpen] = useState(false);
-  const [displayReadyKeys, setDisplayReadyKeys] = useState<Set<string>>(new Set());
   const [inPrefetchZone, setInPrefetchZone] = useState(false);
   const cardRef = useRef<HTMLElement | null>(null);
-  const displayRequestKey = useRef<string | null>(null);
+  const [displayAttempt, setDisplayAttempt] = useState(0);
+  const [displayError, setDisplayError] = useState(false);
+  const [displayUrls, setDisplayUrls] = useState<Record<string,string>>({});
+
+  const retryAt = useRef(new Map<string, number>());
+  function recoverThumbnail(key: string) {
+    if (!onNewUrls || Date.now() < (retryAt.current.get(key) ?? 0)) return;
+    // Keep the tile clickable if storage is unavailable, and bound retries.
+    retryAt.current.set(key, Date.now() + 60_000);
+    void fetchViewUrls(moment.family_id, [key], { purpose: "thumbnail" })
+      .then(onNewUrls)
+      .catch(() => { /* Opening the viewer requests fresh authorization. */ });
+  }
 
   const counts = useMemo(() => {
     const next: Record<ReactionEmoji, number> = { "❤️": 0, "😍": 0, "😂": 0, "🥹": 0 };
@@ -115,40 +126,23 @@ export function MomentCard({
 
   useEffect(() => {
     if (viewerIndex === null || moment.media.length === 0) return;
-    const requestKey = moment.media.map((item) => item.object_key).join("|");
-    if (displayRequestKey.current === requestKey) return;
-    displayRequestKey.current = requestKey;
-    if (process.env.NODE_ENV === "development") {
-      console.debug("[MediaViewer] display URL request", { momentId: moment.id, mediaCount: moment.media.length });
-    }
     let active = true;
-    void fetchViewUrls(moment.family_id, moment.media.map((item) => item.object_key), { purpose: "display" })
-      .then((displayUrls) => {
-        if (active) {
-          setDisplayReadyKeys(new Set(moment.media.map((item) => item.object_key)));
-          onNewUrls?.(displayUrls);
-        }
+    const keys = moment.media.map(item => item.object_key);
+    setDisplayError(false);
+    setDisplayUrls({});
+    void fetchViewUrls(moment.family_id, keys, { purpose: "display" })
+      .then(result => {
+        if (!active) return;
+        if (keys.some(key => !result[key])) setDisplayError(true);
+        else setDisplayUrls(result);
       })
-      .catch(() => {
-        // The thumbnail or original URL remains usable if the display variant is unavailable.
-      });
-    return () => {
-      active = false;
-    };
-  }, [moment.family_id, moment.id, moment.media, onNewUrls, viewerIndex]);
+      .catch(() => { if (active) setDisplayError(true); });
+    return () => { active = false; };
+  }, [moment.family_id, moment.media, viewerIndex, displayAttempt]);
 
-  const viewerMedia = useMemo(() => {
-    return moment.media
-      .map((m) => {
-        const isVideo = m.kind === "video";
-        return {
-          id: m.id,
-          url: urls[m.object_key] || "",
-          kind: isVideo && !displayReadyKeys.has(m.object_key) ? "image" as const : m.kind as "image" | "video",
-        };
-      })
-      .filter((m) => m.url);
-  }, [displayReadyKeys, moment.media, urls]);
+  const viewerMedia = useMemo(() => moment.media.map(item => ({
+    id: item.id, kind: item.kind, url: displayUrls[item.object_key],
+  })).filter(item => item.url), [displayUrls, moment.media]);
 
   async function setReaction(emoji: ReactionEmoji) {
     const supabase = createClient();
@@ -246,7 +240,7 @@ export function MomentCard({
             "relative block w-full overflow-hidden rounded-[1.75rem] bg-cream-100 text-left shadow-sm ring-1 ring-cream-200 transition duration-300 hover:-translate-y-0.5 hover:shadow-premium focus:outline-none focus:ring-2 focus:ring-forest-700 focus:ring-offset-2",
             featured ? "aspect-[16/9]" : "aspect-square",
           )}
-          onClick={() => setViewerIndex(0)}
+          onClick={() => { setDisplayUrls({}); setDisplayError(false); setViewerIndex(0); }}
           aria-label={`Open memory from ${formatWhen(moment.occurred_at)}`}
         >
           {galleryMedia.map((item) => {
@@ -267,6 +261,7 @@ export function MomentCard({
                       {/* eslint-disable-next-line @next/next/no-img-element */}
                       <img
                         src={src}
+                        onError={() => recoverThumbnail(item.object_key)}
                         alt=""
                         loading={featured || inPrefetchZone ? "eager" : "lazy"}
                         decoding="async"
@@ -331,8 +326,19 @@ export function MomentCard({
         </button>
       </article>
 
+      {viewerIndex !== null && (displayError || !viewerMedia.length) && (
+        <div className="fixed inset-0 z-[100] bg-ink-900 p-6 pt-24 text-center text-white" role="status">
+          {displayError ? <>
+            <p>Could not open this memory. Check your connection or family access.</p>
+            <button className="mt-4 min-h-12 rounded-xl bg-white px-6 font-bold text-ink-900"
+              onClick={() => setDisplayAttempt(n => n + 1)}>Try again</button>
+          </> : "Opening memory…"}
+          <button className="ml-4 min-h-12 underline" onClick={() => setViewerIndex(null)}>Close</button>
+        </div>
+      )}
       <MediaViewer
-        isOpen={viewerIndex !== null}
+        onUnavailable={() => setDisplayError(true)}
+        isOpen={viewerIndex !== null && !displayError && viewerMedia.length > 0}
         onClose={() => setViewerIndex(null)}
         media={viewerMedia}
         initialIndex={viewerIndex ?? 0}
@@ -358,21 +364,21 @@ export function MomentCard({
           {moment.caption && <p className="mt-5 text-base leading-relaxed text-white/90">{moment.caption}</p>}
           <p className="mt-4 text-xs font-bold text-white/50">Added by {moment.creator_name}{edited ? " · Edited" : ""}</p>
           <div className="mt-6 flex items-center gap-2 border-t border-white/10 pt-5">
-            <button type="button" onClick={() => setReactionsOpen((open) => !open)} className="flex items-center gap-2 rounded-full bg-white/10 px-3 py-2 text-sm font-bold hover:bg-white/15">
+            <button type="button" aria-expanded={reactionsOpen} onClick={() => setReactionsOpen((open) => !open)} className="flex items-center gap-2 rounded-full bg-white/10 px-3 py-2 text-sm font-bold hover:bg-white/15">
               {reactionSummary.length > 0 ? (
                 reactionSummary.map(([emoji, count]) => <span key={emoji}>{emoji} {count}</span>)
               ) : (
                 <><Heart className="h-4 w-4" /> React</>
               )}
             </button>
-            <button type="button" onClick={() => setCommentsOpen((open) => !open)} className="flex items-center gap-2 rounded-full bg-white/10 px-3 py-2 text-sm font-bold hover:bg-white/15">
+            <button type="button" aria-expanded={commentsOpen} onClick={() => setCommentsOpen((open) => !open)} className="flex items-center gap-2 rounded-full bg-white/10 px-3 py-2 text-sm font-bold hover:bg-white/15">
               <MessageCircle className="h-4 w-4" /> {comments.length || "Comments"}
             </button>
           </div>
           {reactionsOpen && (
             <div className="mt-3 flex gap-2">
               {REACTION_EMOJIS.map((emoji) => (
-                <button key={emoji} type="button" onClick={() => void setReaction(emoji)} className={cn("rounded-full px-3 py-2 text-lg", mine === emoji ? "bg-forest-600" : "bg-white/10 hover:bg-white/15")} aria-label={`React ${emoji}`}>
+                <button key={emoji} type="button" onClick={() => void setReaction(emoji)} className={cn("rounded-full px-3 py-2 text-lg", mine === emoji ? "bg-forest-600" : "bg-white/10 hover:bg-white/15")} aria-pressed={mine === emoji} aria-label={`React ${emoji}`}>
                   {emoji}
                 </button>
               ))}
