@@ -17,9 +17,11 @@ from unnest(array['set_updated_at','prevent_last_parent_removal','assert_media_k
 'assert_moment_occurred_at_valid','assert_child_dob_not_before_moments']) fn;
 insert into auth.users(id,email) values ('10000000-0000-4000-8000-000000000005','new@example.invalid');
 select checks.require(count(*)=5,'signup still works') from public.profiles;
+set local request.jwt.claim.sub='10000000-0000-4000-8000-000000000001';
 insert into public.invites(family_id,inviter_id,intended_relationship,token,created_at,expires_at)
-select id,created_by,'aunt','expired-invite',now()-interval '2 days',now()-interval '1 day'
+select id,created_by,'aunt','expired-invite',now(),now()+interval '1 day'
 from public.families where name='A';
+update public.invites set created_at=now()-interval '2 days',expires_at=now()-interval '1 day' where token='expired-invite';
 set local role anon;
 select checks.require(count(*)=1 and bool_and(family_id is null and family_name is null
   and child_name is null and inviter_name is null and intended_relationship='grandma'),'anonymous preview')

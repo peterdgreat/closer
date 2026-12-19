@@ -41,6 +41,13 @@ export async function POST(request: Request) {
     .select("id, token, expires_at, intended_relationship")
     .single();
 
+  if (error?.code === "PT429") {
+    return Response.json({ error: "Invitation limit reached. Try again in an hour." }, {
+      status: 429,
+      headers: { "Retry-After": "3600", "Cache-Control": "private, no-store" },
+    });
+  }
+  if (error?.code === "42501") return apiError("Only parents can invite relatives", 403);
   if (error || !data) {
     return apiError("Could not create invite", 500);
   }

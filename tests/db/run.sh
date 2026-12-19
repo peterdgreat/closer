@@ -17,3 +17,4 @@ for file in supabase/migrations/*.sql; do
 done
 if [[ $1 == fresh ]]; then run_sql tests/db/fixture.sql; fi
 run_sql tests/db/verify.sql
+run_sql tests/db/access.sql

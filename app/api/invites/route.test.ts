@@ -56,3 +56,16 @@ it("scopes creation to the authenticated parent and prevents caching", async () 
     token: expect.stringMatching(/^[A-Za-z0-9_-]{43}$/),
   }));
 });
+
+it("reports the shared database quota without leaking backend details", async () => {
+  db.single.mockResolvedValue({ error: { code: "PT429", message: "private" } });
+  const res = await invite();
+  expect(res.status).toBe(429);
+  expect(res.headers.get("Retry-After")).toBe("3600");
+  expect(await res.text()).not.toContain("private");
+});
+
+it("handles removal between authorization and insertion", async () => {
+  db.single.mockResolvedValue({ error: { code: "42501" } });
+  expect((await invite()).status).toBe(403);
+});
