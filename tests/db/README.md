@@ -25,11 +25,11 @@ for scenario in fresh upgrade; do
 done
 ```
 
-Fresh seeds after all migrations. Upgrade seeds after 0008, then applies later files over existing data. Both use synthetic records and media metadata only. The checks exercise signup triggers, anonymous invitation preview, signed-in acceptance, scope of family reads, removed membership and function permissions. They do not exercise GoTrue, PostgREST, actual storage, browser playback or deletion.
+Fresh seeds after all migrations. Upgrade seeds after 0008, then applies later files over existing data. Both use synthetic records and media metadata only. The checks exercise signup triggers, anonymous invitation preview, signed-in acceptance, scope of family reads, removed membership and function permissions. They also check media visibility after soft deletion while the rows still exist. They do not exercise GoTrue, PostgREST, actual storage or browser playback.
 
 ## Development promotion
 
-Compare the following read-only query in closer-dev against the filenames in supabase/migrations. Expect versions 0001 through 0008 followed by 20261117224325 and 20261219000100 for this change.
+Compare the following read-only query in closer-dev against the filenames in supabase/migrations. The hosted ledger uses generated timestamps for 0001 through 0008 and records qualify_invite_preview as 20261219114147 (repository 20261219000100). Compare names and SQL content before promotion. Never replay these files based on version alone. C03 adds require_live_media after the invitation fix.
 
 ```sql
 select version, name from supabase_migrations.schema_migrations order by version;
