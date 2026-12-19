@@ -1,8 +1,6 @@
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { parseJson } from "@/lib/http";
-import { deleteR2Objects } from "@/lib/r2-cleanup";
-import { mediaPosterKey, mediaVariantKey } from "@/lib/media-variants";
 
 export const runtime = "nodejs";
 
@@ -30,22 +28,7 @@ export async function POST(request: Request) {
     return Response.json({ error: "Invalid upload selection" }, { status: 400 });
   }
 
-  const { data: linked, error } = await supabase
-    .from("media")
-    .select("object_key")
-    .eq("family_id", familyId)
-    .in("object_key", objectKeys);
-  if (error) return Response.json({ error: "Could not verify existing memories" }, { status: 400 });
-
-  const linkedKeys = new Set((linked ?? []).map((row) => row.object_key));
-  const candidates = [...new Set(objectKeys)]
-    .filter((key) => !linkedKeys.has(key))
-    .flatMap((key) => key.includes("/videos/")
-      ? [key, mediaPosterKey(key)]
-      : [key, mediaVariantKey(key, "thumbnail"), mediaVariantKey(key, "display")]);
-  const result = await deleteR2Objects(candidates);
-  if (result.errors.length) {
-    return Response.json({ error: "Some unused files couldn't be cleaned up" }, { status: 502 });
-  }
-  return Response.json({ removed: result.deleted.length });
+  // The staging ledger owns expiry. A client-side timeout cannot determine
+  // whether a concurrent finalization is still committing this object.
+  return Response.json({ removed: 0, deferred: true }, { status: 202 });
 }

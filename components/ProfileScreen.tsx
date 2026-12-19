@@ -10,6 +10,8 @@ import { fetchViewUrls, uploadSingleFileToR2 } from "@/lib/upload-client";
 import { Avatar } from "@/components/ui/Avatar";
 import { Toast, useToast } from "@/components/ui/Toast";
 import { LogOut, Save, ChevronLeft, Camera, Trash2 } from "lucide-react";
+import { purgeUploadRecovery } from "@/lib/upload-persistence";
+import { useMemoryUploadQueue } from "@/components/MemoryUploadQueue";
 import { InstallCloserPrompt } from "@/components/InstallCloserPrompt";
 
 export function ProfileScreen({
@@ -26,6 +28,7 @@ export function ProfileScreen({
   };
 }) {
   const router = useRouter();
+  const { jobs } = useMemoryUploadQueue();
   const supabase = createClient();
   const { toast, showToast, hideToast } = useToast();
   
@@ -142,9 +145,19 @@ export function ProfileScreen({
   }
 
   async function signOut() {
-    await supabase.auth.signOut();
-    router.replace("/login");
-    router.refresh();
+    if (jobs.some(job => job.status !== "completed") &&
+      !window.confirm("Signing out will discard unfinished uploads on this device. Continue?")) return;
+    const { error } = await supabase.auth.signOut({ scope: "local" });
+    if (error) {
+      showToast("Could not sign out. Please retry.", "error");
+      return;
+    }
+    try {
+      await purgeUploadRecovery();
+    } catch {
+      window.alert("Signed out. Clear site data before sharing this device because local uploads could not be erased.");
+    }
+    window.location.replace("/login");
   }
 
   return (

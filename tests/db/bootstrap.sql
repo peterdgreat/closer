@@ -14,3 +14,4 @@ create function checks.require(ok boolean, label text) returns void language plp
 begin
   if ok is distinct from true then raise exception 'Failed check: %', label; end if;
 end $$;
+create role service_role nologin;

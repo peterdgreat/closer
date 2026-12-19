@@ -1,5 +1,5 @@
-const CACHE_NAME = "closer-shell-v1";
-const SHELL_ASSETS = ["/", "/login", "/manifest.webmanifest", "/icons/pwa-192.png", "/icons/pwa-512.png"];
+const CACHE_NAME = "closer-shell-v2";
+const SHELL_ASSETS = ["/manifest.webmanifest", "/icons/pwa-192.png", "/icons/pwa-512.png"];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(caches.open(CACHE_NAME).then((cache) => cache.addAll(SHELL_ASSETS)));
@@ -9,7 +9,7 @@ self.addEventListener("install", (event) => {
 self.addEventListener("activate", (event) => {
   event.waitUntil(
     caches.keys().then((keys) => Promise.all(
-      keys.filter((key) => key !== CACHE_NAME).map((key) => caches.delete(key)),
+      keys.filter((key) => key.startsWith("closer-shell-") && key !== CACHE_NAME).map((key) => caches.delete(key)),
     )),
   );
   self.clients.claim();
