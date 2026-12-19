@@ -254,6 +254,13 @@ export type Database = {
       [_ in never]: never;
     };
     Functions: {
+      finalize_memory_import: {
+        Args: {
+          p_import: string; p_family: string; p_child: string;
+          p_occurred: string; p_caption: string | null; p_items: Json;
+        };
+        Returns: string;
+      };
       is_family_member: {
         Args: { p_family_id: string };
         Returns: boolean;
