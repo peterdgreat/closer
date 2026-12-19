@@ -1,3 +1,4 @@
+import { unsignedReadDenied } from "./r2-denial.mjs";
 import { S3Client, PutObjectCommand, GetObjectCommand, DeleteObjectCommand } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { randomUUID } from "node:crypto";
@@ -26,7 +27,7 @@ try {
   if (!response.ok || await response.text() !== payload) throw new Error();
   const unsigned = new URL(read);
   unsigned.search = "";
-  if (![401,403].includes((await request(unsigned)).status)) throw new Error();
+  if (!(await unsignedReadDenied(await request(unsigned)))) throw new Error();
 } catch {
   console.error("R2 verification failed. Check the bucket, permissions and credentials.");
   process.exitCode = 1;
