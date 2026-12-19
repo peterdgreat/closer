@@ -6,7 +6,7 @@ import { createClient } from "@/lib/supabase/client";
 import { Toast, useToast } from "@/components/ui/Toast";
 import { LogIn, UserPlus } from "lucide-react";
 
-export function InviteAccept({ token, childName }: { token: string; childName: string | null }) {
+export function InviteAccept({ token }: { token: string }) {
   const router = useRouter();
   const { toast, showToast, hideToast } = useToast();
   const [pending, setPending] = useState(false);
@@ -65,7 +65,7 @@ export function InviteAccept({ token, childName }: { token: string; childName: s
         ) : (
           <>
             <UserPlus className="h-5 w-5" />
-            Join {childName ? `${childName}'s family` : "this family"}
+            Join this family
           </>
         )}
       </button>

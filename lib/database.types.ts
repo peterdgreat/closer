@@ -277,10 +277,10 @@ export type Database = {
       preview_invite: {
         Args: { p_token: string };
         Returns: {
-          family_id: string;
-          family_name: string;
+          family_id: string | null;
+          family_name: string | null;
           child_name: string | null;
-          inviter_name: string;
+          inviter_name: string | null;
           intended_relationship: InviteRelationship;
           expires_at: string;
           accepted_at: string | null;

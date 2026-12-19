@@ -20,6 +20,12 @@ export async function POST(request: Request) {
   const parsed = await parseJson(request, bodySchema);
   if ("response" in parsed) return parsed.response;
 
+  const { data: parent, error: roleError } = await supabase.rpc("is_family_parent", {
+    p_family_id: parsed.data.familyId,
+  });
+  if (roleError) return apiError("Could not verify membership", 503);
+  if (!parent) return apiError("Only parents can invite relatives", 403);
+
   const token = Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString("base64url");
   const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
 
@@ -36,8 +42,8 @@ export async function POST(request: Request) {
     .single();
 
   if (error || !data) {
-    return apiError(error?.message ?? "Could not create invite", error ? 400 : 500);
+    return apiError("Could not create invite", 500);
   }
 
-  return Response.json({ invite: data });
+  return Response.json({ invite: data }, { headers: { "Cache-Control": "private, no-store" } });
 }
