@@ -29,3 +29,7 @@ The CI database job streams a disposable dump to a separate database and verifie
 3. Record actual downtime, data gap and missing objects. Verify a second operator can repeat the drill. Destroy the isolated test data after sign-off. Release requires agreed recovery targets and evidence they were met.
 
 Retention and export decisions must cover account closure, guardian changes, local recovery, storage versions, backups and user-requested deletion. An authorized owner must approve deadlines and any exceptions before pilot.
+
+## R2 connection check
+
+Use a development bucket and an R2 Object Read & Write token restricted to it. Keep the access key ID and secret access key in the ignored .env.dev. Run `node --env-file=.env.dev scripts/verify-r2.mjs` with Node 22.12 or later. The script writes a random synthetic text object under checks/, requires an identical signed read, rejects unsigned access and removes the test object. It does not test browser CORS or media playback. Confirm both from the approved application origin before release.
