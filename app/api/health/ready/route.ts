@@ -20,16 +20,17 @@ export async function GET(request: Request) {
     const timeout = setTimeout(() => controller.abort(), 5000);
     try {
       const { url, anonKey } = getSupabasePublicEnv();
-      const [db] = await Promise.all([
-        fetch(url + "/rest/v1/rpc/preview_invite", {
-          method: "POST", cache: "no-store", signal: controller.signal,
-          headers: { apikey: anonKey, "Content-Type": "application/json" },
-          body: JSON.stringify({ p_token: "" }),
-        }),
-        r2Client().send(new ListObjectsV2Command({
-          Bucket: bucket(), Prefix: "health/", MaxKeys: 1,
-        }), { abortSignal: controller.signal }),
-      ]);
+      // Validate both configurations before starting either dependency.
+      const storage = r2Client();
+      const list = new ListObjectsV2Command({ Bucket: bucket(), Prefix: "health/", MaxKeys: 1 });
+      // Capture synchronous SDK errors as well as asynchronous rejections.
+      const probeStorage = async () => storage.send(list, { abortSignal: controller.signal });
+      const probeDatabase = async () => fetch(url + "/rest/v1/rpc/preview_invite", {
+        method: "POST", cache: "no-store", signal: controller.signal,
+        headers: { apikey: anonKey, "Content-Type": "application/json" },
+        body: JSON.stringify({ p_token: "" }),
+      });
+      const [db] = await Promise.all([probeDatabase(), probeStorage()]);
       if (!db.ok) throw new Error("Dependency unavailable");
       const data = await db.json();
       if (!Array.isArray(data) || data.length) throw new Error("Unexpected probe result");
