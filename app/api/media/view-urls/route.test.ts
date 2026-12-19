@@ -1,13 +1,14 @@
 import { beforeEach, expect, it, vi } from "vitest";
 import { POST } from "./route";
-import { headObject, ensureImageVariant, signViewUrl } from "@/lib/r2";
+import { headObject, ensureImageVariant, createViewSigner } from "@/lib/r2";
 
+const signViewUrl = vi.hoisted(() => vi.fn(async () => "signed"));
 const client = vi.hoisted(() => ({ from: vi.fn(), rpc: vi.fn(),
   auth: { getUser: async () => ({ data: { user: { id: "me" } } }) } }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: () => client }));
 vi.mock("@/lib/r2", () => ({
   headObject: vi.fn(), ensureImageVariant: vi.fn(async () => true),
-  signViewUrl: vi.fn(async () => "signed"),
+  createViewSigner: vi.fn(() => signViewUrl),
 }));
 
 const familyId = "10000000-0000-4000-8000-000000000001";
@@ -85,4 +86,13 @@ it("signs a poster only through its live video", async () => {
   setup([movie]);
   expect((await request([movie],"thumbnail")).status).toBe(200);
   expect(signViewUrl).toHaveBeenCalledWith(root + "/videos/b-poster.jpg");
+});
+
+it("uses one signer per request across authorized media and avatars", async () => {
+  setup([photo, movie]);
+  expect((await request([photo, movie, avatar])).status).toBe(200);
+  expect(createViewSigner).toHaveBeenCalledTimes(1);
+  expect(signViewUrl).toHaveBeenCalledTimes(3);
+  expect((await request([movie])).status).toBe(200);
+  expect(createViewSigner).toHaveBeenCalledTimes(2);
 });
