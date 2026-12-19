@@ -270,6 +270,7 @@ export function EditMomentModal({
           </h2>
           <button
             type="button"
+            aria-label="Close edit form"
             ref={cancelRef}
             onClick={onClose}
             disabled={pending}
@@ -286,6 +287,7 @@ export function EditMomentModal({
               <div className="relative">
                 <Calendar className="absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-500" />
                 <input
+                  aria-label="Memory date"
                   type="date"
                   className="field pl-11"
                   value={customDate}
@@ -296,6 +298,7 @@ export function EditMomentModal({
               <div className="relative">
                 <Clock className="absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-500" />
                 <input
+                  aria-label="Memory time"
                   type="time"
                   className="field pl-11"
                   value={customTime}

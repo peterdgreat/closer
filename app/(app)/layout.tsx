@@ -19,12 +19,14 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           </Link>
           
           <div className="flex items-center gap-2">
-            {/* Action items could go here */}
+            {family && <Link className="max-w-40 break-words text-sm font-bold text-forest-800 underline" href="/family">
+              {family.familyName} · {family.child?.name ?? "Family"}
+            </Link>}
           </div>
         </div>
       </header>
       
-      <MemoryUploadQueueProvider userId={family?.userId ?? null} familyId={family?.familyId ?? null}>
+      <MemoryUploadQueueProvider key={[family?.userId,family?.familyId,family?.child?.id].join(".")} userId={family?.userId ?? null} familyId={family?.familyId ?? null}>
         <div className="relative z-0">
           {children}
         </div>

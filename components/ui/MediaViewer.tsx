@@ -7,31 +7,28 @@ import { cn } from "@/lib/utils";
 interface MediaViewerProps {
   isOpen: boolean;
   onClose: () => void;
+  onUnavailable?: () => void;
   media: { id: string; url: string; kind: "image" | "video" }[];
   initialIndex?: number;
 }
 
-export function MediaViewer({ isOpen, onClose, media, initialIndex = 0 }: MediaViewerProps) {
+export function MediaViewer({ isOpen, onClose, onUnavailable, media, initialIndex = 0 }: MediaViewerProps) {
   const [currentIndex, setCurrentIndex] = useState(initialIndex);
 
-  function logVideoEvent(event: string, mediaId: string) {
-    if (process.env.NODE_ENV === "development") {
-      console.debug(`[MediaViewer] ${event}`, { mediaId, currentIndex });
-    }
-  }
-
   useEffect(() => {
-    if (isOpen && process.env.NODE_ENV === "development") {
-      console.debug("[MediaViewer] open", { mediaId: media[initialIndex]?.id, mediaCount: media.length });
-    }
-  }, [initialIndex, isOpen, media]);
+    if (!isOpen) return;
+    const previous = document.activeElement;
+    return () => { if (previous instanceof HTMLElement) previous.focus(); };
+  }, [isOpen]);
 
   useEffect(() => {
     setCurrentIndex(initialIndex);
-  }, [initialIndex]);
+  }, [initialIndex, isOpen]);
 
   const handleKeyDown = useCallback(
     (e: KeyboardEvent) => {
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement ||
+          e.target instanceof HTMLVideoElement || e.defaultPrevented) return;
       if (e.key === "Escape") onClose();
       if (e.key === "ArrowLeft") setCurrentIndex((prev) => Math.max(0, prev - 1));
       if (e.key === "ArrowRight") setCurrentIndex((prev) => Math.min(media.length - 1, prev + 1));
@@ -75,8 +72,9 @@ export function MediaViewer({ isOpen, onClose, media, initialIndex = 0 }: MediaV
   return (
     <div className="fixed inset-0 z-[100] flex items-center justify-center bg-ink-900/95 backdrop-blur-sm">
       <button
+        autoFocus
         onClick={onClose}
-        className="absolute right-4 top-4 z-[140] rounded-full bg-white/10 p-2 text-white transition-colors hover:bg-white/20 md:right-6 md:top-6"
+        className="absolute right-4 top-4 z-[140] md:mr-[22rem] rounded-full bg-white/10 p-2 text-white transition-colors hover:bg-white/20 md:right-6 md:top-6"
         aria-label="Close viewer"
       >
         <X className="h-6 w-6" />
@@ -95,7 +93,7 @@ export function MediaViewer({ isOpen, onClose, media, initialIndex = 0 }: MediaV
           <button
             onClick={() => setCurrentIndex((prev) => Math.min(media.length - 1, prev + 1))}
             disabled={currentIndex === media.length - 1}
-            className="absolute right-6 z-[110] rounded-full bg-white/10 p-3 text-white transition-colors hover:bg-white/20 disabled:opacity-20"
+            className="absolute right-6 z-[110] md:mr-[22rem] rounded-full bg-white/10 p-3 text-white transition-colors hover:bg-white/20 disabled:opacity-20"
             aria-label="Next"
           >
             <ChevronRight className="h-8 w-8" />
@@ -103,7 +101,7 @@ export function MediaViewer({ isOpen, onClose, media, initialIndex = 0 }: MediaV
         </>
       )}
 
-      <div className="h-full w-full p-4 md:p-12">
+      <div className="h-full w-full p-4 pb-[48vh] md:p-12 md:pr-[23rem]">
         <div className="flex h-full w-full items-center justify-center">
           {current.kind === "video" ? (
             <video
@@ -112,23 +110,16 @@ export function MediaViewer({ isOpen, onClose, media, initialIndex = 0 }: MediaV
               autoPlay
               preload="metadata"
               playsInline
-              onLoadStart={() => logVideoEvent("VIDEO_LOADSTART", current.id)}
-              onLoadedMetadata={() => logVideoEvent("VIDEO_LOADEDMETADATA", current.id)}
-              onCanPlay={() => logVideoEvent("VIDEO_CANPLAY", current.id)}
-              onPlaying={() => logVideoEvent("VIDEO_PLAYING", current.id)}
-              onWaiting={() => logVideoEvent("VIDEO_WAITING", current.id)}
-              onStalled={() => logVideoEvent("VIDEO_STALLED", current.id)}
-              onSuspend={() => logVideoEvent("VIDEO_SUSPEND", current.id)}
-              onAbort={() => logVideoEvent("VIDEO_ABORT", current.id)}
-              onEmptied={() => logVideoEvent("VIDEO_EMPTIED", current.id)}
-              onError={() => logVideoEvent("VIDEO_ERROR", current.id)}
+              aria-label={`Video ${currentIndex + 1} of ${media.length}`}
+              onError={onUnavailable}
               className="max-h-full max-w-full rounded-lg"
             />
           ) : (
             // eslint-disable-next-line @next/next/no-img-element
             <img
               src={current.url}
-              alt=""
+              alt={`Family photo ${currentIndex + 1} of ${media.length}`}
+              onError={onUnavailable}
               loading="eager"
               decoding="async"
               fetchPriority="high"
@@ -139,15 +130,16 @@ export function MediaViewer({ isOpen, onClose, media, initialIndex = 0 }: MediaV
       </div>
 
       {media.length > 1 && (
-        <div className="absolute bottom-8 left-0 right-0 flex justify-center gap-2">
+        <div className="absolute bottom-[48vh] left-0 right-0 flex flex-wrap justify-center md:bottom-2 md:right-[22rem]">
           {media.map((_, i) => (
             <button
               key={i}
               onClick={() => setCurrentIndex(i)}
               className={cn(
-                "h-1.5 w-1.5 rounded-full transition-all",
-                i === currentIndex ? "w-4 bg-white" : "bg-white/40"
+                "h-11 w-11 rounded-full border-[17px] border-transparent bg-clip-padding transition-all",
+                i === currentIndex ? "bg-white" : "bg-white/40"
               )}
+              aria-current={i === currentIndex}
               aria-label={`Go to media ${i + 1}`}
             />
           ))}
