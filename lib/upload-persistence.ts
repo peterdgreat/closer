@@ -49,13 +49,19 @@ let signingOut = false;
 
 export async function purgeUploadRecovery(): Promise<void> {
   signingOut = true;
-  // Invalidate writers in other tabs before clearing both stores.
-  if (typeof localStorage !== "undefined") {
-    localStorage.setItem("closer-session-ended", crypto.randomUUID());
-    for (let index = localStorage.length - 1; index >= 0; index--) {
-      const key = localStorage.key(index);
-      if (key?.startsWith("closer-upload-")) localStorage.removeItem(key);
+  // Free quota before notifying other tabs. A failed notification must never
+  // prevent the independent IndexedDB cleanup.
+  let localFailure = false;
+  try {
+    if (typeof localStorage !== "undefined") {
+      for (let index = localStorage.length - 1; index >= 0; index--) {
+        const key = localStorage.key(index);
+        if (key?.startsWith("closer-upload-")) localStorage.removeItem(key);
+      }
+      localStorage.setItem("closer-session-ended", crypto.randomUUID());
     }
+  } catch {
+    localFailure = true;
   }
   if (typeof indexedDB !== "undefined") {
     const db = await openDatabase();
@@ -68,6 +74,7 @@ export async function purgeUploadRecovery(): Promise<void> {
       db.close();
     }
   }
+  if (localFailure) throw new Error("Could not clear local recovery or notify other tabs");
 }
 
 if (typeof window !== "undefined") {
@@ -240,6 +247,7 @@ export async function storeRecoveredUploadFile(jobId: string, itemId: string, fi
 }
 
 export async function listPersistedUploads(userId: string, familyId: string): Promise<RestoredUpload[]> {
+  if (signingOut) return [];
   let database: IDBDatabase | null = null;
   try {
     database = await openDatabase();
@@ -266,47 +274,54 @@ export async function listPersistedUploads(userId: string, familyId: string): Pr
       .map((job) => ({ job: { ...job, status: "needs_file" }, files: new Map() }));
   }
   try {
-    const read = database.transaction([JOBS_STORE, FILES_STORE], "readonly");
-    const jobs = await requestResult(read.objectStore(JOBS_STORE).getAll()) as PersistedUploadJob[];
-    const jobsById = new Map(jobs.map((job) => [job.id, job]));
-    for (const job of fallbackJobs) if (!jobsById.has(job.id)) jobsById.set(job.id, job);
-    const allJobs = [...jobsById.values()];
-    const files = await requestResult(read.objectStore(FILES_STORE).getAll()) as { key: string; jobId: string; itemId: string; blob: Blob }[];
-    await transactionDone(read);
-    const blobsByJob = new Map<string, Map<string, File>>();
-    for (const entry of files) {
-      const values = blobsByJob.get(entry.jobId) ?? new Map<string, File>();
-      const meta = allJobs.find((job) => job.id === entry.jobId)?.items.find((item) => item.id === entry.itemId);
-      if (meta) values.set(entry.itemId, new File([entry.blob], meta.name, { type: meta.type, lastModified: meta.lastModified }));
-      blobsByJob.set(entry.jobId, values);
+    // Expire jobs in the same transaction as their bytes, including jobs
+    // belonging to accounts that may never use this device again.
+    const tx = database.transaction([JOBS_STORE, FILES_STORE], "readwrite");
+    const jobs = tx.objectStore(JOBS_STORE);
+    const files = tx.objectStore(FILES_STORE);
+    const stored = await requestResult(jobs.getAll()) as PersistedUploadJob[];
+    const jobsById = new Map(stored.map(job => [job.id, job]));
+    for (const job of fallbackJobs) {
+      if (!jobsById.has(job.id)) jobsById.set(job.id, job);
     }
-
-    const result: RestoredUpload[] = [];
-    for (const job of allJobs) {
+    const expired = new Set<string>();
+    const reads: Promise<RestoredUpload>[] = [];
+    for (const job of jobsById.values()) {
+      if (!Number.isFinite(job.updatedAt) || Date.now() - job.updatedAt > RECOVERY_RETENTION_MS || job.status === "completed") {
+        jobs.delete(job.id);
+        expired.add(job.id);
+        continue;
+      }
       if (job.userId !== userId || job.familyId !== familyId) continue;
-      if (Date.now() - job.updatedAt > RECOVERY_RETENTION_MS) {
-        await deletePersistedUploadJob(job.id);
-        continue;
-      }
-      if (job.status === "completed") {
-        await deletePersistedUploadJob(job.id);
-        continue;
-      }
-      const recovered = blobsByJob.get(job.id) ?? new Map<string, File>();
-      const missing = job.items.some((item) => !item.uploaded && !recovered.has(item.id));
-      result.push({
-        job: { ...job, status: missing ? "needs_file" : "queued" },
-        files: recovered,
+      const recovered = new Map<string, File>();
+      const items = job.items.map(async item => {
+        const entry = await requestResult(files.get(`${job.id}:${item.id}`));
+        if (entry?.jobId === job.id && entry.itemId === item.id) {
+          recovered.set(item.id, new File([entry.blob], item.name, { type: item.type, lastModified: item.lastModified }));
+        }
       });
+      reads.push(Promise.all(items).then((): RestoredUpload => {
+        const missing = job.items.some(item => !item.uploaded && !recovered.has(item.id));
+        return { job: { ...job, status: missing ? "needs_file" : "queued" }, files: recovered };
+      }));
     }
-    return result;
+    const cleanup = expired.size ? requestResult(files.getAllKeys()).then(keys => {
+      for (const key of keys) {
+        if (typeof key === "string" && expired.has(key.split(":", 1)[0])) files.delete(key);
+      }
+    }) : undefined;
+    const [result] = await Promise.all([Promise.all(reads), transactionDone(tx), cleanup]);
+    for (const id of expired) {
+      try { deleteFallbackJob(id); } catch { /* Local storage may be unavailable. */ }
+    }
+    return signingOut ? [] : result;
   } finally {
     database.close();
   }
 }
 
 export async function deletePersistedUploadJob(jobId: string): Promise<void> {
-  deleteFallbackJob(jobId);
+  try { deleteFallbackJob(jobId); } catch { /* Still remove IndexedDB records. */ }
   let database: IDBDatabase;
   try {
     database = await openDatabase();
@@ -317,8 +332,8 @@ export async function deletePersistedUploadJob(jobId: string): Promise<void> {
     const transaction = database.transaction([JOBS_STORE, FILES_STORE], "readwrite");
     transaction.objectStore(JOBS_STORE).delete(jobId);
     const files = transaction.objectStore(FILES_STORE);
-    const all = await requestResult(files.getAll()) as { key: string; jobId: string }[];
-    for (const file of all) if (file.jobId === jobId) files.delete(file.key);
+    const keys = await requestResult(files.getAllKeys());
+    for (const key of keys) if (typeof key === "string" && key.startsWith(jobId + ":")) files.delete(key);
     await transactionDone(transaction);
   } finally {
     database.close();
