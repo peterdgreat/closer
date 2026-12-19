@@ -1,14 +1,12 @@
 "use client";
 
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
-import Link from "next/link";
 import { ArrowUp, CircleAlert, RotateCw, X } from "lucide-react";
 import { fetchApi } from "@/lib/api-client";
 import { signAndUploadMomentFile, type SignedMomentUpload } from "@/lib/upload-client";
 import { IMAGE_MIME_TYPES } from "@/lib/media";
 import { hashFileSha256 } from "@/lib/content-hash";
 import {
-  deletePersistedUploadFile,
   deletePersistedUploadJob,
   listPersistedUploads,
   persistUploadJob,
@@ -488,7 +486,7 @@ function MemoryUploadIndicator() {
 }
 
 function MemoryUploadQueueSurface() {
-  const { jobs, retry, recoveredCount, dismissRecovery, restoreFiles, cancel } = useMemoryUploadQueue();
+  const { jobs, retry, recoveredCount, restoreFiles, cancel } = useMemoryUploadQueue();
   const [open, setOpen] = useState(false);
   const [offline, setOffline] = useState(false);
   const [recoveryError, setRecoveryError] = useState<string | null>(null);
