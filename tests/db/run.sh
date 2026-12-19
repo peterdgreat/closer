@@ -18,3 +18,5 @@ done
 if [[ $1 == fresh ]]; then run_sql tests/db/fixture.sql; fi
 run_sql tests/db/verify.sql
 run_sql tests/db/access.sql
+run_sql tests/db/import.sql
+bash tests/db/concurrent.sh
