@@ -44,3 +44,8 @@ next-env.d.ts
 
 # Generated Supabase CLI project linkage
 /supabase/.temp/
+
+# Deployment-specific secrets
+.env.*
+!.env.example
+*.dump

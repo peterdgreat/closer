@@ -19,14 +19,7 @@ This is not a social network. There are no public profiles, followers, or public
    - `NEXT_PUBLIC_SUPABASE_ANON_KEY` is the **anon / public** key.
    
    `npm run dev` copies `.env.dev` to `.env.development.local` (gitignored) so Next.js loads it. `npm run build` uses `.env.production`.
-4. Apply the database migration in the Supabase SQL editor (or with the Supabase CLI):
-
-```bash
-# Option A: paste supabase/migrations/0001_init.sql into the SQL editor and run it.
-
-# Option B: Supabase CLI
-npx supabase db push
-```
+4. On an empty project apply every SQL migration in filename order. For existing projects compare the actual ledger and SQL contents first. See [database verification](tests/db/README.md) for the development version mapping and [operations](OPERATIONS.md) for rollout checks.
 
 5. In the Supabase dashboard:
 
@@ -39,7 +32,7 @@ npx supabase db push
 6. Install and run:
 
 ```bash
-npm install
+npm ci
 npm run dev
 ```
 

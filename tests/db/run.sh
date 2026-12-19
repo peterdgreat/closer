@@ -21,3 +21,4 @@ run_sql tests/db/access.sql
 run_sql tests/db/import.sql
 bash tests/db/concurrent.sh
 run_sql tests/db/cleanup.sql
+if [[ ${GITHUB_ACTIONS:-} == true ]]; then bash tests/db/restore.sh; fi
