@@ -20,3 +20,4 @@ run_sql tests/db/verify.sql
 run_sql tests/db/access.sql
 run_sql tests/db/import.sql
 bash tests/db/concurrent.sh
+run_sql tests/db/cleanup.sql

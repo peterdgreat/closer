@@ -13,7 +13,8 @@
     "seed:memory-lane": "node scripts/seed-memory-lane.mjs",
     "backfill:image-thumbnails": "node scripts/backfill-image-thumbnails.mjs",
     "backfill:video-posters": "node scripts/backfill-video-posters.mjs",
-    "r2:setup-cors": "node scripts/setup-r2-cors.mjs"
+    "r2:setup-cors": "node scripts/setup-r2-cors.mjs",
+    "cleanup:media": "node scripts/cleanup-media.mjs"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.758.0",

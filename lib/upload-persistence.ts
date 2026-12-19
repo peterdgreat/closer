@@ -45,12 +45,46 @@ const PERSISTENCE_REQUESTED_KEY = "closer-upload-persistence-requested";
 const FALLBACK_INDEX_KEY = "closer-upload-recovery-index";
 const RECOVERY_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 
+let signingOut = false;
+
+export async function purgeUploadRecovery(): Promise<void> {
+  signingOut = true;
+  // Invalidate writers in other tabs before clearing both stores.
+  if (typeof localStorage !== "undefined") {
+    localStorage.setItem("closer-session-ended", crypto.randomUUID());
+    for (let index = localStorage.length - 1; index >= 0; index--) {
+      const key = localStorage.key(index);
+      if (key?.startsWith("closer-upload-")) localStorage.removeItem(key);
+    }
+  }
+  if (typeof indexedDB !== "undefined") {
+    const db = await openDatabase();
+    try {
+      const tx = db.transaction([JOBS_STORE, FILES_STORE], "readwrite");
+      tx.objectStore(JOBS_STORE).clear();
+      tx.objectStore(FILES_STORE).clear();
+      await transactionDone(tx);
+    } finally {
+      db.close();
+    }
+  }
+}
+
+if (typeof window !== "undefined") {
+  window.addEventListener("storage", event => {
+    if (event.key === "closer-session-ended") {
+      signingOut = true;
+      window.location.replace("/login");
+    }
+  });
+}
+
 function fallbackJobKey(id: string): string {
   return `closer-upload-job:${id}`;
 }
 
 function saveFallbackJob(job: PersistedUploadJob) {
-  if (typeof localStorage === "undefined") return;
+  if (signingOut || typeof localStorage === "undefined") return;
   localStorage.setItem(fallbackJobKey(job.id), JSON.stringify(job));
   const ids = new Set<string>(JSON.parse(localStorage.getItem(FALLBACK_INDEX_KEY) ?? "[]") as string[]);
   ids.add(job.id);
@@ -58,7 +92,7 @@ function saveFallbackJob(job: PersistedUploadJob) {
 }
 
 function deleteFallbackJob(id: string) {
-  if (typeof localStorage === "undefined") return;
+  if (signingOut || typeof localStorage === "undefined") return;
   localStorage.removeItem(fallbackJobKey(id));
   const ids = (JSON.parse(localStorage.getItem(FALLBACK_INDEX_KEY) ?? "[]") as string[]).filter((savedId) => savedId !== id);
   localStorage.setItem(FALLBACK_INDEX_KEY, JSON.stringify(ids));
@@ -125,6 +159,7 @@ export async function persistUploadJob(params: {
         if (!file) continue;
         if (file.size > remaining) continue;
         try {
+          if (signingOut) break;
           const transaction = database.transaction(FILES_STORE, "readwrite");
           transaction.objectStore(FILES_STORE).put({
             key: `${params.job.id}:${item.id}`,
@@ -147,6 +182,7 @@ export async function persistUploadJob(params: {
           : "needs_file",
         updatedAt: Date.now(),
       } satisfies PersistedUploadJob;
+      if (signingOut) throw new Error("Session ended");
       const transaction = database.transaction(JOBS_STORE, "readwrite");
       transaction.objectStore(JOBS_STORE).put(storedJob);
       await transactionDone(transaction);
@@ -179,6 +215,7 @@ export async function updatePersistedUploadJob(job: PersistedUploadJob): Promise
   try {
     const database = await openDatabase();
     try {
+      if (signingOut) throw new Error("Session ended");
       const transaction = database.transaction(JOBS_STORE, "readwrite");
       transaction.objectStore(JOBS_STORE).put(snapshot);
       await transactionDone(transaction);
@@ -194,6 +231,7 @@ export async function storeRecoveredUploadFile(jobId: string, itemId: string, fi
   const database = await openDatabase();
   try {
     const transaction = database.transaction(FILES_STORE, "readwrite");
+    if (signingOut) return;
     transaction.objectStore(FILES_STORE).put({ key: `${jobId}:${itemId}`, jobId, itemId, blob: file });
     await transactionDone(transaction);
   } finally {
@@ -213,7 +251,11 @@ export async function listPersistedUploads(userId: string, familyId: string): Pr
     const ids = JSON.parse(localStorage.getItem(FALLBACK_INDEX_KEY) ?? "[]") as string[];
     for (const id of ids) {
       const value = localStorage.getItem(fallbackJobKey(id));
-      if (value) fallbackJobs.push(JSON.parse(value) as PersistedUploadJob);
+      if (!value) continue;
+      const job = JSON.parse(value) as PersistedUploadJob;
+      if (!Number.isFinite(job.updatedAt) || Date.now() - job.updatedAt > RECOVERY_RETENTION_MS || job.status === "completed") {
+        deleteFallbackJob(id);
+      } else fallbackJobs.push(job);
     }
   } catch {
     // Ignore corrupt fallback metadata and rely on IndexedDB, if available.

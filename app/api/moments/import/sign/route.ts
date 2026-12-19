@@ -42,6 +42,10 @@ export async function POST(request: Request) {
   if (problem) return Response.json({ error: problem }, { status: 400 });
 
   const objectKey = buildObjectKey({ familyId, kind, mimeType });
+  const { error: stageError } = await supabase.rpc("stage_memory_object", {
+    p_family: familyId, p_key: objectKey,
+  });
+  if (stageError) return Response.json({ error: "Could not stage upload" }, { status: 503 });
   const authorization = createUploadAuthorization({ importId, familyId, objectKey, mimeType, size, contentHash, hashAlgorithm }, requireEnv("R2_SECRET_ACCESS_KEY"));
   const uploadUrl = await signUploadUrl(objectKey, mimeType);
   return Response.json({ upload: { importId, familyId, objectKey, mimeType, size, kind, contentHash, hashAlgorithm, uploadUrl, authorization } });

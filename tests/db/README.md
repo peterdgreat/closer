@@ -42,3 +42,9 @@ If the permission migration is present, do not replay it. If any version or name
 Apply family_authorization after minimize_invite_preview. The quota allows ten committed invitation creations per parent across all families per hour starting with the first issuance. The database serializes counters by actor. Deleted links do not refund quota. Failed transactions roll back their counters. Existing links are not counted retroactively. The API returns a conservative one-hour Retry-After on exhaustion. This limits issuance, not anonymous HTTP traffic. Configure edge request limits for public routes as part of deployment.
 
 Use the existing family creation and invite acceptance RPCs. Direct membership inserts and invitation updates by clients are disabled. Revoking membership withdraws the issuer's unused invitations. The access.sql suite exercises role transitions, moderation, reaction upsert, deleted content, invitation expiry and quota resets in rolled-back transactions.
+
+## Storage cleanup
+
+Deploy cleanup_queue before switching upload traffic. Run npm run cleanup:media every five minutes from a protected worker with server-only SUPABASE_SERVICE_ROLE_KEY, NEXT_PUBLIC_SUPABASE_URL and R2 settings injected. Never use a browser key for this worker. Each invocation leases up to 20 original objects. Inspect counts and oldest due time in closer_private.media_cleanup grouped by phase. Alert if attempts exceed five or ready work is overdue by more than 30 minutes. Failures retry automatically with backoff. After resolving an outage, run the worker again. Never reset a live lease. Retired keys prevent reattachment.
+
+Staged keys expire after 31 days, beyond the client recovery window. Removed originals wait 15 minutes for outstanding PUTs to expire. Verify bucket lifecycle rules do not remove live objects. Existing untracked objects require separate inventory reconciliation.

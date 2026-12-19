@@ -254,6 +254,12 @@ export type Database = {
       [_ in never]: never;
     };
     Functions: {
+      apply_memory_edit: {
+        Args: { p_id: string; p_caption: string | null; p_occurred: string;
+          p_remove: string[]; p_expected: string | null; p_add: Json };
+        Returns: undefined;
+      };
+      stage_memory_object: { Args: { p_family: string; p_key: string }; Returns: undefined };
       finalize_memory_import: {
         Args: {
           p_import: string; p_family: string; p_child: string;

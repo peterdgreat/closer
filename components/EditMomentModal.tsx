@@ -4,7 +4,6 @@ import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import type { TimelineMoment } from "@/components/Timeline";
 import { fetchViewUrls, uploadSingleFileToR2 } from "@/lib/upload-client";
 import { hashFileSha256 } from "@/lib/content-hash";
-import { fetchApi } from "@/lib/api-client";
 import {
   IMAGE_MIME_TYPES,
   MAX_IMAGES_PER_MOMENT,
@@ -162,6 +161,7 @@ export function EditMomentModal({
 
       const body: Record<string, unknown> = {
         momentId: moment.id,
+        expected: moment.updated_at,
         caption: caption.trim() || null,
         occurredAt: occurredAt.toISOString(),
       };
@@ -178,43 +178,36 @@ export function EditMomentModal({
         }));
       }
 
-      const response = await fetch("/api/moments", {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
-      });
-      const payload = (await response.json()) as {
-        ok?: boolean;
-        moment?: { id: string; caption: string | null; occurred_at: string; created_at: string; updated_at: string };
-        media?: PatchMedia[];
-        signedUploads?: { objectKey: string; uploadUrl: string; kind: "image" | "video"; mimeType: string; size: number }[];
-        error?: string;
-      };
-      if (!response.ok || !payload.ok) {
-        throw new Error(payload.error || "Could not save changes");
-      }
-
-      let fingerprintsSaved = true;
-      if (payload.signedUploads && payload.signedUploads.length > 0 && addMedia.length > 0) {
-        await Promise.all(
-          payload.signedUploads.map(async (signed, idx) => {
-            const f = addMedia[idx]?.file;
-            if (!f) return;
-            await uploadSingleFileToR2({ uploadUrl: signed.uploadUrl, file: f });
-          }),
-        );
-        const uploadedFingerprints = payload.signedUploads.flatMap((signed, index) => {
-          const item = addMedia[index];
-          const row = payload.media?.find((mediaItem) => mediaItem.object_key === signed.objectKey);
-          return item && row ? [{ mediaId: row.id, contentHash: item.contentHash }] : [];
+      async function submitEdit() {
+        const response = await fetch("/api/moments", {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body),
         });
-        if (uploadedFingerprints.length > 0) {
-          fingerprintsSaved = await fetchApi("/api/media/fingerprints", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ momentId: moment.id, items: uploadedFingerprints }),
-          }, "Could not save duplicate protection").then(() => true).catch(() => false);
+        const payload = (await response.json()) as {
+          ok?: boolean;
+          moment?: { id: string; caption: string | null; occurred_at: string; created_at: string; updated_at: string };
+          media?: PatchMedia[];
+          signedUploads?: { authorization: string; objectKey: string; uploadUrl: string; kind: "image" | "video"; mimeType: string; size: number }[];
+          error?: string;
+        };
+        if (!response.ok || !payload.ok) {
+          throw new Error(payload.error || "Could not save changes");
         }
+
+        return payload;
+      }
+      let payload = await submitEdit();
+      if (addMedia.length) {
+        const signed = payload.signedUploads;
+        if (!signed || signed.length !== addMedia.length) throw new Error("Upload preparation failed");
+        for (const [index, upload] of signed.entries()) {
+          await uploadSingleFileToR2({ uploadUrl: upload.uploadUrl, file: addMedia[index].file });
+        }
+        body.addMedia = (body.addMedia as object[]).map((item, index) => ({
+          ...item, objectKey: signed[index].objectKey, authorization: signed[index].authorization,
+        }));
+        payload = await submitEdit();
       }
 
       const freshMedia: PatchMedia[] = payload.media ?? media.filter((m) => !removedMediaIds.has(m.id));
@@ -224,11 +217,11 @@ export function EditMomentModal({
 
       let newSigned: Record<string, string> = {};
       if (newKeys.length > 0) {
-        newSigned = await fetchViewUrls(familyId, newKeys);
+        newSigned = await fetchViewUrls(familyId, newKeys).catch(() => ({}));
         onNewUrls?.(newSigned);
       }
 
-      const allKeys = [...moment.media.map((m) => m.object_key), ...Object.keys(newSigned)];
+      const allKeys = freshMedia.map(m => m.object_key);
       const allUrls: Record<string, string> = {};
       await fetchViewUrls(familyId, allKeys)
         .then((u) => Object.assign(allUrls, u))
@@ -248,9 +241,7 @@ export function EditMomentModal({
         })),
       };
 
-      showToast(fingerprintsSaved
-        ? "Memory updated successfully!"
-        : "Memory saved. Duplicate checking may not recognize its new files yet.", fingerprintsSaved ? "success" : "error");
+      showToast("Memory updated successfully!");
       onSaved(updatedMoment, { ...allUrls, ...newSigned });
     } catch (saveError) {
       showToast(saveError instanceof Error ? saveError.message : "Could not save changes", "error");
