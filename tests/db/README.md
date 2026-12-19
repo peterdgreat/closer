@@ -29,7 +29,7 @@ Fresh seeds after all migrations. Upgrade seeds after 0008, then applies later f
 
 ## Development promotion
 
-Compare the following read-only query in closer-dev against the filenames in supabase/migrations. The hosted ledger uses generated timestamps for 0001 through 0008 and records qualify_invite_preview as 20261219114147 (repository 20261219000100). Compare names and SQL content before promotion. Never replay these files based on version alone. C03 adds require_live_media after the invitation fix.
+Compare the following read-only query in closer-dev against the filenames in supabase/migrations. The hosted ledger uses generated timestamps for 0001 through 0008 and records qualify_invite_preview as 20261219114147 (repository 20261219000100). Compare names and SQL content before promotion. Never replay these files based on version alone. Development recorded require_live_media as 20261219114714 (repository 20261219120000). Deploy the new invitation page before minimize_invite_preview so older clients do not render a blank inviter name. Verify that valid links show only the relationship and expiry, and expired or consumed links return no preview.
 
 ```sql
 select version, name from supabase_migrations.schema_migrations order by version;

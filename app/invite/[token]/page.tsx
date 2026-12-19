@@ -3,10 +3,6 @@ import InviteExpired, { relationshipLabel } from "./InviteStates";
 import { InviteAccept } from "@/components/InviteAccept";
 
 type Preview = {
-  family_id: string;
-  family_name: string;
-  child_name: string | null;
-  inviter_name: string;
   intended_relationship: string;
   expires_at: string;
   accepted_at: string | null;
@@ -20,13 +16,10 @@ export default async function InvitePage({ params }: { params: Promise<{ token: 
   const preview = (Array.isArray(data) ? data[0] : data) as Preview | null;
 
   if (error || !preview) {
-    if (error) {
-      console.error("Failed to preview invite", { token, error });
-    }
     return (
       <InviteExpired
-        title="This invitation isn't valid"
-        message="Ask the parent to send you a new link."
+        title="This invitation is unavailable"
+        message="If you already joined, sign in to see the family. Otherwise ask the parent for a new link."
       />
     );
   }
@@ -49,7 +42,6 @@ export default async function InvitePage({ params }: { params: Promise<{ token: 
     );
   }
 
-  const childName = preview.child_name;
   const relationship = relationshipLabel(preview.intended_relationship);
 
   return (
@@ -60,20 +52,20 @@ export default async function InvitePage({ params }: { params: Promise<{ token: 
         </div>
         
         <h1 className="mt-8 text-balance text-4xl font-black leading-tight tracking-tight text-ink-900">
-          {childName ? `Join ${childName}'s family space` : "Join this family space"}
+          Join this family space
         </h1>
         
         <div className="mt-6 space-y-4">
           <p className="text-balance text-xl font-bold leading-relaxed text-ink-900">
-            {preview.inviter_name} invited you as <strong>{relationship}</strong>.
+            You’re invited as <strong>{relationship}</strong>.
           </p>
           <p className="text-balance text-lg leading-relaxed text-ink-700">
-            Closer is a private place for your family to share {childName ? `${childName}'s` : "your family's"} photos, videos and memories.
+            Your family can share photos, videos and memories privately on Closer.
           </p>
         </div>
 
         <div className="mt-10 w-full rounded-[2rem] bg-white p-6 shadow-premium ring-1 ring-cream-200/50">
-          <InviteAccept token={token} childName={childName} />
+          <InviteAccept token={token} />
           
           <div className="mt-6 border-t border-cream-100 pt-6">
             <p className="text-xs font-bold uppercase tracking-widest text-ink-500">
