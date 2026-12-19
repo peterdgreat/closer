@@ -36,3 +36,9 @@ select version, name from supabase_migrations.schema_migrations order by version
 ```
 
 If the permission migration is present, do not replay it. If any version or name differs, reconcile the history before deployment. Review the actual role grants and function search paths after any deployment. Keep the restrictive grants if rolling back the application. Correct permission problems with a reviewed forward migration.
+
+## C04 membership and invitation checks
+
+Apply family_authorization after minimize_invite_preview. The quota allows ten committed invitation creations per parent across all families per hour starting with the first issuance. The database serializes counters by actor. Deleted links do not refund quota. Failed transactions roll back their counters. Existing links are not counted retroactively. The API returns a conservative one-hour Retry-After on exhaustion. This limits issuance, not anonymous HTTP traffic. Configure edge request limits for public routes as part of deployment.
+
+Use the existing family creation and invite acceptance RPCs. Direct membership inserts and invitation updates by clients are disabled. Revoking membership withdraws the issuer's unused invitations. The access.sql suite exercises role transitions, moderation, reaction upsert, deleted content, invitation expiry and quota resets in rolled-back transactions.

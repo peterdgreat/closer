@@ -272,7 +272,7 @@ export type Database = {
       };
       moment_family_id: {
         Args: { p_moment_id: string };
-        Returns: string;
+        Returns: string | null;
       };
       preview_invite: {
         Args: { p_token: string };
