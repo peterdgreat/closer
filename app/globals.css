@@ -3,6 +3,8 @@
 @tailwind utilities;
 
 :root {
+  --font-nunito: "Nunito Variable";
+  --font-fraunces: "Fraunces Variable";
   --closer-terracotta: #B5502E;
   --closer-terracotta-dark: #8C3B22;
   --closer-burgundy: #5C2A2A;
