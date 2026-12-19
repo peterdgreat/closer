@@ -10,7 +10,6 @@ import { fetchViewUrls, uploadSingleFileToR2 } from "@/lib/upload-client";
 import { Avatar } from "@/components/ui/Avatar";
 import { Toast, useToast } from "@/components/ui/Toast";
 import { LogOut, Save, ChevronLeft, Camera, Trash2 } from "lucide-react";
-import { cn } from "@/lib/utils";
 import { InstallCloserPrompt } from "@/components/InstallCloserPrompt";
 
 export function ProfileScreen({
@@ -34,7 +33,6 @@ export function ProfileScreen({
   const [pendingAvatar, setPendingAvatar] = useState<File | null>(null);
   const [removeAvatar, setRemoveAvatar] = useState(false);
   const [avatarUrl, setAvatarUrl] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
   const [nameError, setNameError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const nameRef = useRef<HTMLInputElement>(null);
@@ -65,7 +63,6 @@ export function ProfileScreen({
 
   async function onSubmit(event: FormEvent) {
     event.preventDefault();
-    setError(null);
     setNameError(null);
 
     const trimmedName = displayName.trim();
@@ -90,7 +87,6 @@ export function ProfileScreen({
     } else if (pendingAvatar) {
       const bad = validateUpload("user_avatar", pendingAvatar.type, pendingAvatar.size);
       if (bad) {
-        setError(bad);
         showToast(bad, "error");
         return;
       }
@@ -140,7 +136,6 @@ export function ProfileScreen({
       setPending(false);
       router.refresh();
     } catch (saveErr) {
-      setError(saveErr instanceof Error ? saveErr.message : "Could not save changes");
       showToast(saveErr instanceof Error ? saveErr.message : "Could not save changes", "error");
       setPending(false);
     }

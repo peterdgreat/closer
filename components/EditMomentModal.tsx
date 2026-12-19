@@ -8,7 +8,6 @@ import { fetchApi } from "@/lib/api-client";
 import {
   IMAGE_MIME_TYPES,
   MAX_IMAGES_PER_MOMENT,
-  VIDEO_MIME_TYPES,
   validateUpload,
 } from "@/lib/media";
 import {
@@ -53,7 +52,7 @@ export function EditMomentModal({
   const [caption, setCaption] = useState(moment.caption ?? "");
   const [customDate, setCustomDate] = useState("");
   const [customTime, setCustomTime] = useState("");
-  const [media, setMedia] = useState<PatchMedia[]>(
+  const [media] = useState<PatchMedia[]>(
     moment.media.map((m, i) => ({
       id: m.id,
       object_key: m.object_key,
@@ -65,28 +64,13 @@ export function EditMomentModal({
   );
   const [removedMediaIds, setRemovedMediaIds] = useState<Set<string>>(new Set());
   const [pendingAdd, setPendingAdd] = useState<File[]>([]);
-  const [pendingVideo, setPendingVideo] = useState<File | null>(null);
+  const [pendingVideo] = useState<File | null>(null);
 
-  const [error, setError] = useState<string | null>(null);
   const [dateError, setDateError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const cancelRef = useRef<HTMLButtonElement>(null);
 
   const photoAccept = IMAGE_MIME_TYPES.join(",");
-  const videoAccept = VIDEO_MIME_TYPES.join(",");
-
-  function toLocalDateInputValue(date: Date): string {
-    const y = date.getFullYear();
-    const m = String(date.getMonth() + 1).padStart(2, "0");
-    const d = String(date.getDate()).padStart(2, "0");
-    return `${y}-${m}-${d}`;
-  }
-
-  function toLocalTimeInputValue(date: Date): string {
-    const h = String(date.getHours()).padStart(2, "0");
-    const m = String(date.getMinutes()).padStart(2, "0");
-    return `${h}:${m}`;
-  }
 
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
@@ -103,12 +87,6 @@ export function EditMomentModal({
     return Math.max(0, MAX_IMAGES_PER_MOMENT - existing - pendingAdd.length);
   }, [media, removedMediaIds, pendingAdd]);
 
-  const existingVideo = useMemo(() => {
-    return media.some(
-      (m) => m.kind === "video" && !removedMediaIds.has(m.id),
-    );
-  }, [media, removedMediaIds]);
-
   function resolveOccurredAt(): Date {
     const d = new Date(customDate + "T" + customTime);
     if (Number.isNaN(d.getTime())) return new Date(moment.occurred_at);
@@ -117,7 +95,6 @@ export function EditMomentModal({
 
   async function onSubmit(event: FormEvent) {
     event.preventDefault();
-    setError(null);
     setDateError(null);
 
     const occurredAt = resolveOccurredAt();
@@ -276,7 +253,6 @@ export function EditMomentModal({
         : "Memory saved. Duplicate checking may not recognize its new files yet.", fingerprintsSaved ? "success" : "error");
       onSaved(updatedMoment, { ...allUrls, ...newSigned });
     } catch (saveError) {
-      setError(saveError instanceof Error ? saveError.message : "Could not save changes");
       showToast(saveError instanceof Error ? saveError.message : "Could not save changes", "error");
       setPending(false);
     }

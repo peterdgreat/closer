@@ -16,7 +16,6 @@ type Member = {
 import { Avatar } from "@/components/ui/Avatar";
 import { Toast, useToast } from "@/components/ui/Toast";
 import { UserPlus, Share2, Copy, Trash2, CheckCircle, ChevronLeft } from "lucide-react";
-import { cn } from "@/lib/utils";
 import { fetchApi } from "@/lib/api-client";
 import Link from "next/link";
 
@@ -38,7 +37,6 @@ export function FamilyManager({
   const [relationship, setRelationship] = useState<InviteRelationship>("grandma");
   const [inviteLink, setInviteLink] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const [list, setList] = useState(members);
   const canShare = typeof navigator !== "undefined" && typeof navigator.share === "function";
@@ -51,7 +49,6 @@ export function FamilyManager({
   async function createInvite(event: FormEvent) {
     event.preventDefault();
     setPending(true);
-    setError(null);
     setCopied(false);
     try {
       const payload = await fetchApi<{ invite?: { token: string } }>("/api/invites", {
@@ -64,7 +61,6 @@ export function FamilyManager({
       showToast("Invite link created!");
     } catch (createError) {
       const message = createError instanceof Error ? createError.message : "Could not create invite";
-      setError(message);
       showToast(message, "error");
     } finally {
       setPending(false);

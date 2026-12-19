@@ -305,6 +305,8 @@ export function NewMomentForm({
           <div className="grid grid-cols-3 gap-3">
             {photoPreviews.map((src, i) => (
               <div key={i} className="relative aspect-square overflow-hidden rounded-2xl bg-cream-100 ring-1 ring-cream-200">
+                {/* Local blob URLs cannot pass through the Next image optimizer. */}
+                {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img src={src} alt="" className="h-full w-full object-cover" />
                 <button
                   type="button"
