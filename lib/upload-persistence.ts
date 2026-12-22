@@ -137,9 +137,9 @@ function transactionDone(transaction: IDBTransaction): Promise<void> {
 
 async function requestPersistentStorage(): Promise<void> {
   if (typeof window === "undefined" || !navigator.storage?.persist) return;
-  if (localStorage.getItem(PERSISTENCE_REQUESTED_KEY)) return;
-  localStorage.setItem(PERSISTENCE_REQUESTED_KEY, "1");
   try {
+    if (localStorage.getItem(PERSISTENCE_REQUESTED_KEY)) return;
+    localStorage.setItem(PERSISTENCE_REQUESTED_KEY, "1");
     await navigator.storage.persist();
   } catch {
     // Quota estimates are still used if the browser declines persistence.
@@ -154,27 +154,28 @@ export async function persistUploadJob(params: {
   let persistenceAvailable = true;
   try {
     await requestPersistentStorage();
-    const estimate = await navigator.storage?.estimate?.();
+    const estimate = await navigator.storage?.estimate?.().catch(() => undefined);
     const available = estimate?.quota != null && estimate.usage != null
       ? Math.max(0, estimate.quota - estimate.usage)
       : Number.POSITIVE_INFINITY;
     let remaining = available;
     const database = await openDatabase();
     try {
+      // Commit ownership and expiry before any bytes. After interruption the
+      // reader derives readiness from the files that actually committed.
+      if (signingOut) throw new Error("Session ended");
+      const metadata = database.transaction(JOBS_STORE, "readwrite");
+      metadata.objectStore(JOBS_STORE).put({
+        ...params.job, status: "needs_file", updatedAt: Date.now(),
+      } satisfies PersistedUploadJob);
+      await transactionDone(metadata);
       for (const item of params.job.items) {
         const file = params.files.get(item.id);
-        if (!file) continue;
-        if (file.size > remaining) continue;
+        if (!file || file.size > remaining) continue;
         try {
           if (signingOut) break;
-          const transaction = database.transaction(FILES_STORE, "readwrite");
-          transaction.objectStore(FILES_STORE).put({
-            key: `${params.job.id}:${item.id}`,
-            jobId: params.job.id,
-            itemId: item.id,
-            blob: file,
-          });
-          await transactionDone(transaction);
+          const saved = await saveOwnedFile(database, params.job.id, item.id, file);
+          if (!saved) break;
           recoverableIds.add(item.id);
           remaining -= file.size;
         } catch {
@@ -182,17 +183,6 @@ export async function persistUploadJob(params: {
           break;
         }
       }
-      const storedJob = {
-        ...params.job,
-        status: params.job.items.every((item) => recoverableIds.has(item.id) || item.uploaded)
-          ? "queued"
-          : "needs_file",
-        updatedAt: Date.now(),
-      } satisfies PersistedUploadJob;
-      if (signingOut) throw new Error("Session ended");
-      const transaction = database.transaction(JOBS_STORE, "readwrite");
-      transaction.objectStore(JOBS_STORE).put(storedJob);
-      await transactionDone(transaction);
     } finally {
       database.close();
     }
@@ -234,13 +224,28 @@ export async function updatePersistedUploadJob(job: PersistedUploadJob): Promise
   }
 }
 
+async function saveOwnedFile(database: IDBDatabase, jobId: string, itemId: string, file: File): Promise<boolean> {
+  // A cancellation in another tab must not leave a late write behind.
+  const tx = database.transaction([JOBS_STORE, FILES_STORE], "readwrite");
+  const stored = await requestResult(tx.objectStore(JOBS_STORE).get(jobId)) as PersistedUploadJob | undefined;
+  if (signingOut) return false;
+  // A job created while IndexedDB was unavailable may exist only in fallback
+  // storage. Restore its metadata atomically with the reselected file.
+  const job: PersistedUploadJob | null = stored ?? JSON.parse(localStorage.getItem(fallbackJobKey(jobId)) ?? "null");
+  if (!job || job.id !== jobId || job.status === "completed" || !Number.isFinite(job.updatedAt)
+    || Date.now() - job.updatedAt > RECOVERY_RETENTION_MS || !job.items.some(item => item.id === itemId)) return false;
+  if (!stored) tx.objectStore(JOBS_STORE).put(job);
+  tx.objectStore(FILES_STORE).put({ key: `${jobId}:${itemId}`, jobId, itemId, blob: file });
+  await transactionDone(tx);
+  return true;
+}
+
 export async function storeRecoveredUploadFile(jobId: string, itemId: string, file: File): Promise<void> {
   const database = await openDatabase();
   try {
-    const transaction = database.transaction(FILES_STORE, "readwrite");
-    if (signingOut) return;
-    transaction.objectStore(FILES_STORE).put({ key: `${jobId}:${itemId}`, jobId, itemId, blob: file });
-    await transactionDone(transaction);
+    if (!await saveOwnedFile(database, jobId, itemId, file)) {
+      throw new Error("Upload recovery is no longer available. Reload and try again.");
+    }
   } finally {
     database.close();
   }
