@@ -5,6 +5,7 @@ import { createClient } from "@/lib/supabase/client";
 import { REACTION_EMOJIS, type ReactionEmoji } from "@/lib/database.types";
 import type { TimelineMoment } from "@/components/Timeline";
 import { formatChildAgeAt } from "@/lib/age";
+import { interactionError, shouldRenewView } from "@/lib/viewer-recovery";
 import { DeleteMomentDialog } from "@/components/DeleteMomentDialog";
 import { EditMomentModal } from "@/components/EditMomentModal";
 
@@ -68,6 +69,19 @@ export function MomentCard({
   const [displayError, setDisplayError] = useState(false);
   const [displayUrls, setDisplayUrls] = useState<Record<string,string>>({});
 
+  const viewRequestedAt = useRef(0);
+  const renewed = useRef(false);
+
+  function recoverView() {
+    if (!shouldRenewView(viewRequestedAt.current, renewed.current, Date.now())) {
+      setDisplayError(true);
+      return;
+    }
+    renewed.current = true;
+    setDisplayUrls({});
+    setDisplayAttempt(n => n + 1);
+  }
+
   const retryAt = useRef(new Map<string, number>());
   function recoverThumbnail(key: string) {
     if (!onNewUrls || Date.now() < (retryAt.current.get(key) ?? 0)) return;
@@ -130,6 +144,7 @@ export function MomentCard({
     const keys = moment.media.map(item => item.object_key);
     setDisplayError(false);
     setDisplayUrls({});
+    viewRequestedAt.current = Date.now();
     void fetchViewUrls(moment.family_id, keys, { purpose: "display" })
       .then(result => {
         if (!active) return;
@@ -152,9 +167,10 @@ export function MomentCard({
         .from("reactions")
         .delete()
         .eq("moment_id", moment.id)
-        .eq("user_id", currentUserId);
+        .eq("user_id", currentUserId)
+        .select("moment_id").single();
       if (deleteError) {
-        showToast(deleteError.message, "error");
+        showToast(interactionError("remove reaction", deleteError.code), "error");
         return;
       }
       setReactions((current) => current.filter((row) => row.user_id !== currentUserId));
@@ -171,7 +187,7 @@ export function MomentCard({
       { onConflict: "moment_id,user_id" },
     );
     if (upsertError) {
-      showToast(upsertError.message, "error");
+      showToast(interactionError("save reaction", upsertError.code), "error");
       return;
     }
     setReactions((current) => {
@@ -196,7 +212,7 @@ export function MomentCard({
       .select("id, user_id, body, created_at")
       .single();
     if (insertError || !data) {
-      showToast(insertError?.message ?? "Could not add comment", "error");
+      showToast(interactionError("add comment", insertError?.code), "error");
       return;
     }
     setComments((current) => [
@@ -208,9 +224,9 @@ export function MomentCard({
 
   async function removeComment(id: string) {
     const supabase = createClient();
-    const { error: deleteError } = await supabase.from("comments").delete().eq("id", id);
+    const { error: deleteError } = await supabase.from("comments").delete().eq("id", id).select("id").single();
     if (deleteError) {
-      showToast(deleteError.message, "error");
+      showToast(interactionError("remove comment", deleteError.code), "error");
       return;
     }
     setComments((current) => current.filter((comment) => comment.id !== id));
@@ -240,7 +256,7 @@ export function MomentCard({
             "relative block w-full overflow-hidden rounded-[1.75rem] bg-cream-100 text-left shadow-sm ring-1 ring-cream-200 transition duration-300 hover:-translate-y-0.5 hover:shadow-premium focus:outline-none focus:ring-2 focus:ring-forest-700 focus:ring-offset-2",
             featured ? "aspect-[16/9]" : "aspect-square",
           )}
-          onClick={() => { setDisplayUrls({}); setDisplayError(false); setViewerIndex(0); }}
+          onClick={() => { renewed.current = false; setDisplayUrls({}); setDisplayError(false); setViewerIndex(0); }}
           aria-label={`Open memory from ${formatWhen(moment.occurred_at)}`}
         >
           {galleryMedia.map((item) => {
@@ -331,13 +347,13 @@ export function MomentCard({
           {displayError ? <>
             <p>Could not open this memory. Check your connection or family access.</p>
             <button className="mt-4 min-h-12 rounded-xl bg-white px-6 font-bold text-ink-900"
-              onClick={() => setDisplayAttempt(n => n + 1)}>Try again</button>
+              onClick={() => { renewed.current = false; setDisplayAttempt(n => n + 1); }}>Try again</button>
           </> : "Opening memory…"}
           <button className="ml-4 min-h-12 underline" onClick={() => setViewerIndex(null)}>Close</button>
         </div>
       )}
       <MediaViewer
-        onUnavailable={() => setDisplayError(true)}
+        onUnavailable={recoverView}
         isOpen={viewerIndex !== null && !displayError && viewerMedia.length > 0}
         onClose={() => setViewerIndex(null)}
         media={viewerMedia}
