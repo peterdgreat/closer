@@ -123,3 +123,56 @@ it("still deletes the selected file when fallback storage is unavailable", async
   await recovery.deletePersistedUploadJob("remove");
   expect(await storedKeys()).toEqual([["keep"], ["keep:item"]]);
 });
+
+it("commits job metadata before file bytes and restores after an interrupted group", async () => {
+  const template = await save("template");
+  await recovery.deletePersistedUploadJob("template");
+  const job = { ...template, id: "partial", items: [template.items[0], { ...template.items[0], id: "second" }] };
+  const file = new File(["abc"], "synthetic.jpg", { type: "image/jpeg" });
+  const original = IDBObjectStore.prototype.put;
+  const writes: string[] = [];
+  vi.spyOn(IDBObjectStore.prototype, "put").mockImplementation(function (this: IDBObjectStore, value, key) {
+    writes.push(this.name);
+    if (this.name === "files" && value.itemId === "second") throw new DOMException("Full", "QuotaExceededError");
+    return original.call(this, value, key);
+  });
+  const result = await recovery.persistUploadJob({ job, files: new Map([["item", file], ["second", file]]) });
+  expect(writes).toEqual(["jobs", "files", "files"]);
+  expect(result.persistenceAvailable).toBe(false);
+  expect([...result.recoverableIds]).toEqual(["item"]);
+  vi.restoreAllMocks();
+  vi.resetModules();
+  const restarted = await import("./upload-persistence");
+  const [partial] = await restarted.listPersistedUploads("parent", "family");
+  expect(partial.job.status).toBe("needs_file");
+  expect(await partial.files.get("item")?.text()).toBe("abc");
+  await restarted.storeRecoveredUploadFile("partial", "second", file);
+  const [ready] = await restarted.listPersistedUploads("parent", "family");
+  expect(ready.job.status).toBe("queued");
+  expect(ready.files.size).toBe(2);
+});
+
+it("refuses late file writes for a cancelled job or an unknown item", async () => {
+  await save("mine");
+  const file = new File(["abc"], "synthetic.jpg");
+  await expect(recovery.storeRecoveredUploadFile("mine", "unknown", file)).rejects.toThrow();
+  await recovery.deletePersistedUploadJob("mine");
+  await expect(recovery.storeRecoveredUploadFile("mine", "item", file)).rejects.toThrow();
+  expect(await storedKeys()).toEqual([[], []]);
+});
+
+it("still uses IndexedDB when the persistence hint and quota estimate are unavailable", async () => {
+  vi.stubGlobal("window", {});
+  vi.stubGlobal("navigator", { storage: { persist: vi.fn(), estimate: async () => { throw new Error("Blocked"); } } });
+  full = true;
+  await save("mine");
+  expect(await storedKeys()).toEqual([["mine"], ["mine:item"]]);
+});
+
+it("rebuilds a fallback-only job and its bytes together", async () => {
+  vi.stubGlobal("indexedDB", undefined);
+  await save("offline");
+  vi.stubGlobal("indexedDB", new IDBFactory());
+  await recovery.storeRecoveredUploadFile("offline", "item", new File(["abc"], "synthetic.jpg"));
+  expect(await storedKeys()).toEqual([["offline"], ["offline:item"]]);
+});
