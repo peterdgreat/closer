@@ -622,7 +622,7 @@ export function Timeline({
       {hasMore && !loading ? (
         <button
           type="button"
-          className="sr-only mt-2 rounded-lg px-3 py-2 text-sm font-bold text-forest-700 focus:not-sr-only focus:block focus:min-h-11"
+          className="sr-only mt-2 rounded-lg px-3 py-2 text-sm font-bold text-forest-800 focus:not-sr-only focus:block focus:min-h-11"
           onClick={() => void loadPage()}
         >
           Load older memories

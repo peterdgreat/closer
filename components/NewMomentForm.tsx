@@ -310,10 +310,11 @@ export function NewMomentForm({
                 <img src={src} alt="" className="h-full w-full object-cover" />
                 <button
                   type="button"
+                  aria-label={`Remove photo ${i + 1}`}
                   onClick={() => { setPhotos(prev => prev.filter((_, idx) => idx !== i)); resetDuplicateReview(); }}
-                  className="absolute right-1 top-1 flex h-6 w-6 items-center justify-center rounded-full bg-ink-900/50 text-white backdrop-blur-sm"
+                  className="absolute right-1 top-1 flex h-11 w-11 items-center justify-center rounded-full bg-ink-900/80 text-white backdrop-blur-sm"
                 >
-                  <X className="h-3 w-3" />
+                  <X className="h-5 w-5" />
                 </button>
               </div>
             ))}
@@ -325,10 +326,11 @@ export function NewMomentForm({
                 </div>
                 <button
                   type="button"
+                  aria-label="Remove video"
                   onClick={() => { setVideo(null); resetDuplicateReview(); }}
-                  className="absolute right-1 top-1 flex h-6 w-6 items-center justify-center rounded-full bg-ink-900/50 text-white backdrop-blur-sm"
+                  className="absolute right-1 top-1 flex h-11 w-11 items-center justify-center rounded-full bg-ink-900/80 text-white backdrop-blur-sm"
                 >
-                  <X className="h-3 w-3" />
+                  <X className="h-5 w-5" />
                 </button>
               </div>
             )}

@@ -321,15 +321,15 @@ export function EditMomentModal({
           <section className="space-y-4">
             <label className="label">Manage photos & video</label>
             <div className="grid grid-cols-3 gap-3">
-              {media.map((item) => {
+              {media.map((item, index) => {
                 const removed = removedMediaIds.has(item.id);
                 return (
                   <div
                     key={item.id}
                     className={cn(
-                      "relative aspect-square overflow-hidden rounded-2xl ring-1 transition-all",
+                      "relative min-h-28 pt-12 overflow-hidden rounded-2xl ring-1 transition-all",
                       removed 
-                        ? "bg-clay-50 ring-clay-200 opacity-40 scale-95" 
+                        ? "bg-clay-50 ring-clay-200"
                         : "bg-white ring-cream-200 shadow-sm"
                     )}
                   >
@@ -339,12 +339,13 @@ export function EditMomentModal({
                       ) : (
                         <Camera className={cn("h-6 w-6 mb-1", removed ? "text-clay-600" : "text-forest-700")} />
                       )}
-                      <span className={cn("text-[8px] font-black uppercase tracking-widest truncate w-full px-1", removed ? "text-clay-700" : "text-ink-500")}>
+                      <span className={cn("text-sm font-bold truncate w-full px-1", removed ? "text-clay-700" : "text-ink-500")}>
                         {item.object_key.split("/").pop()}
                       </span>
                     </div>
                     <button
                       type="button"
+                      aria-label={`${removed ? "Restore" : "Remove"} ${item.kind === "video" ? "video" : "photo"} ${index + 1}`}
                       onClick={() => {
                         setRemovedMediaIds((current) => {
                           const next = new Set(current);
@@ -354,13 +355,13 @@ export function EditMomentModal({
                         });
                       }}
                       className={cn(
-                        "absolute right-1 top-1 flex h-6 w-6 items-center justify-center rounded-full shadow-sm transition-colors",
+                        "absolute right-1 top-1 flex h-11 w-11 items-center justify-center rounded-full shadow-sm transition-colors",
                         removed 
                           ? "bg-forest-700 text-white" 
                           : "bg-clay-600 text-white"
                       )}
                     >
-                      {removed ? <Plus className="h-3 w-3" /> : <Trash2 className="h-3 w-3" />}
+                      {removed ? <Plus className="h-5 w-5" /> : <Trash2 className="h-5 w-5" />}
                     </button>
                   </div>
                 );
