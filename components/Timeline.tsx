@@ -11,6 +11,7 @@ import { createClient } from "@/lib/supabase/client";
 import { ArrowUp, Camera, AlertCircle } from "lucide-react";
 import { compareMemoryOrder, groupMemoryLane } from "@/lib/memory-lane";
 import { cn } from "@/lib/utils";
+import { pollTimeline } from "@/lib/timeline-poll";
 import { fetchApi } from "@/lib/api-client";
 
 const PAGE_SIZE = 8;
@@ -88,6 +89,7 @@ export function Timeline({
   const [selectedPeriod, setSelectedPeriod] = useState<string | null>(null);
   const [pendingJump, setPendingJump] = useState<string | null>(null);
   const [showScrollTop, setShowScrollTop] = useState(false);
+  const [unavailable, setUnavailable] = useState(false);
   const [newMemoriesReady, setNewMemoriesReady] = useState(0);
   const updatesSince = useRef(new Date().toISOString());
   const initialLoadStarted = useRef(false);
@@ -256,6 +258,7 @@ export function Timeline({
   }, [childId, familyId, loadPage]);
 
   useEffect(() => {
+    if (unavailable) return;
     const onMemoryAdded = () => {
       setNewMemoriesReady((count) => count + 1);
     };
@@ -268,17 +271,12 @@ export function Timeline({
         childId,
         since: updatesSince.current,
       });
-      try {
-        const { count } = await fetchApi<{ count: number }>(
-          `/api/moments/updates?${params.toString()}`,
-          {},
-          "Could not check for new memories",
-        );
-        if (active && count > 0) {
-          setNewMemoriesReady((current) => Math.max(current, count));
-        }
-      } catch {
-        // A later poll can retry; do not interrupt timeline browsing.
+      const result = await pollTimeline(params);
+      if (!active) return;
+      if (result.state === "unavailable") {
+        setUnavailable(true);
+      } else if (result.state === "current" && result.count > 0) {
+        setNewMemoriesReady((current) => Math.max(current, result.count));
       }
     };
     const onVisibilityChange = () => {
@@ -293,7 +291,7 @@ export function Timeline({
       document.removeEventListener("visibilitychange", onVisibilityChange);
       window.removeEventListener("closer:memory-added", onMemoryAdded);
     };
-  }, [childId, familyId]);
+  }, [childId, familyId, unavailable]);
 
   useEffect(() => {
     if (initialLoadStarted.current) return;
@@ -440,6 +438,17 @@ export function Timeline({
     sections.forEach((section) => periodObserver.current?.observe(section));
     return () => periodObserver.current?.disconnect();
   }, [chapters, periods, selectedPeriod]);
+
+  if (unavailable) {
+    return (
+      <section role="alert" className="px-5 py-8">
+        <p>This timeline is no longer available. Check your account or family access.</p>
+        <button type="button" className="mt-3 min-h-11 font-bold underline" onClick={() => window.location.replace("/home")}>
+          Reload home
+        </button>
+      </section>
+    );
+  }
 
   if (moments.length === 0 && !loading && !error) {
     return (

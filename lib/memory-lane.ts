@@ -85,3 +85,9 @@ export function groupMemoryLane<T extends { occurred_at: string }>(
     return aTime < bTime ? 1 : -1;
   });
 }
+
+export function memoryActionLabel(action: "React" | "Comments", count: number): string {
+  if (!count) return action;
+  const noun = action === "React" ? "reaction" : "comment";
+  return `${action}, ${count} ${noun}${count === 1 ? "" : "s"}`;
+}
