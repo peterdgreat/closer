@@ -37,7 +37,7 @@ export function Toast({ message, type = "success", duration = 3000, onClose }: T
           "flex items-center gap-3 rounded-2xl p-4 shadow-premium ring-1",
           type === "success" 
             ? "bg-forest-50 text-forest-800 ring-forest-700/10" 
-            : "bg-clay-50 text-clay-800 ring-clay-700/10"
+            : "bg-clay-50 text-clay-600 ring-clay-600/20"
         )}
       >
         {type === "success" ? (
@@ -48,7 +48,8 @@ export function Toast({ message, type = "success", duration = 3000, onClose }: T
         <p className="flex-1 text-sm font-bold">{message}</p>
         <button
           onClick={() => setVisible(false)}
-          className="rounded-lg p-1 hover:bg-black/5"
+          aria-label="Dismiss notification"
+          className="grid min-h-11 min-w-11 place-items-center rounded-lg hover:bg-black/5"
         >
           <X className="h-4 w-4" />
         </button>

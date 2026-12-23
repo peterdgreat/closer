@@ -10,6 +10,13 @@ import { interactionError, shouldRenewView } from "@/lib/viewer-recovery";
 import { DeleteMomentDialog } from "@/components/DeleteMomentDialog";
 import { EditMomentModal } from "@/components/EditMomentModal";
 
+import { MemoryDialog } from "@/components/ui/MemoryDialog";
+import { MediaViewer } from "@/components/ui/MediaViewer";
+import { Toast, useToast } from "@/components/ui/Toast";
+import { fetchViewUrls } from "@/lib/upload-client";
+import { MessageCircle, Heart, Trash2, Edit3, X, Play } from "lucide-react";
+import { cn } from "@/lib/utils";
+
 function formatWhen(iso: string): string {
   const date = new Date(iso);
   return new Intl.DateTimeFormat(undefined, {
@@ -24,12 +31,6 @@ function wasEdited(createdAt: string, updatedAt: string | null): boolean {
   return diffMs > 60 * 1000; // > 1 minute difference counts as edited
 }
 
-import { MediaViewer } from "@/components/ui/MediaViewer";
-import { Toast, useToast } from "@/components/ui/Toast";
-import { fetchViewUrls } from "@/lib/upload-client";
-import { MessageCircle, Heart, Trash2, Edit3, X, Play } from "lucide-react";
-import { cn } from "@/lib/utils";
-
 export function MomentCard({
   moment,
   featured = false,
@@ -41,7 +42,8 @@ export function MomentCard({
   onDeleted,
   onNewUrls,
   className,
-  displayMedia,
+  tileMedia,
+  memoryNumber,
 }: {
   moment: TimelineMoment;
   featured?: boolean;
@@ -53,22 +55,40 @@ export function MomentCard({
   onDeleted: (momentId: string) => void;
   onNewUrls?: (urls: Record<string, string>) => void;
   className?: string;
-  displayMedia?: TimelineMoment["media"];
+  tileMedia: TimelineMoment["media"][number];
+  memoryNumber: number;
 }) {
   const { toast, showToast, hideToast } = useToast();
   const [reactions, setReactions] = useState(moment.reactions);
   const [comments, setComments] = useState(moment.comments);
+  const [sending, setSending] = useState(false);
+  const [commentError, setCommentError] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
   const [editOpen, setEditOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
-  const [viewerIndex, setViewerIndex] = useState<number | null>(null);
+  const panelTrigger = useRef<HTMLButtonElement | null>(null);
+  useEffect(() => {
+    if (!editOpen && !deleteOpen && panelTrigger.current) {
+      panelTrigger.current.focus({ preventScroll: true });
+      panelTrigger.current = null;
+    }
+  }, [editOpen, deleteOpen]);
+
+  const trigger = useRef<HTMLButtonElement>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const viewing = selectedId !== null;
+  const missing = viewing && !moment.media.some((item) => item.id === selectedId);
+  function closeViewer() {
+    setSelectedId(null);
+    setDisplayUrls({});
+  }
   const [commentsOpen, setCommentsOpen] = useState(false);
   const [reactionsOpen, setReactionsOpen] = useState(false);
   const [inPrefetchZone, setInPrefetchZone] = useState(false);
   const cardRef = useRef<HTMLElement | null>(null);
   const [displayAttempt, setDisplayAttempt] = useState(0);
   const [displayError, setDisplayError] = useState(false);
-  const [displayUrls, setDisplayUrls] = useState<Record<string,string>>({});
+  const [displayUrls, setDisplayUrls] = useState<Record<string, string>>({});
 
   const viewRequestedAt = useRef(0);
   const renewed = useRef(false);
@@ -80,7 +100,7 @@ export function MomentCard({
     }
     renewed.current = true;
     setDisplayUrls({});
-    setDisplayAttempt(n => n + 1);
+    setDisplayAttempt((n) => n + 1);
   }
 
   const retryAt = useRef(new Map<string, number>());
@@ -90,7 +110,9 @@ export function MomentCard({
     retryAt.current.set(key, Date.now() + 60_000);
     void fetchViewUrls(moment.family_id, [key], { purpose: "thumbnail" })
       .then(onNewUrls)
-      .catch(() => { /* Opening the viewer requests fresh authorization. */ });
+      .catch(() => {
+        /* Opening the viewer requests fresh authorization. */
+      });
   }
 
   const counts = useMemo(() => {
@@ -103,20 +125,26 @@ export function MomentCard({
 
   const edited = wasEdited(moment.created_at, moment.updated_at);
   const ageLabel = formatChildAgeAt(moment.child_date_of_birth, moment.occurred_at);
-  const galleryMedia = displayMedia ?? moment.media;
+  const src = urls[tileMedia.object_key];
+  const position = moment.media.findIndex((item) => item.id === tileMedia.id) + 1;
+  const action = tileMedia.kind === "video" ? "Play video" : "Open photo";
+  const ordinal = moment.media.length > 1 && position ? ` ${position} of ${moment.media.length}` : "";
   const reactionSummary = Object.entries(counts).filter(([, count]) => count > 0);
 
   useEffect(() => {
     const card = cardRef.current;
     if (!card) return;
-    const connection = (navigator as Navigator & {
-      connection?: { effectiveType?: string; saveData?: boolean };
-    }).connection;
-    const viewportMultiplier = connection?.saveData || connection?.effectiveType === "2g"
-      ? 0.75
-      : connection?.effectiveType === "3g"
-        ? 1.5
-        : 2.5;
+    const connection = (
+      navigator as Navigator & {
+        connection?: { effectiveType?: string; saveData?: boolean };
+      }
+    ).connection;
+    const viewportMultiplier =
+      connection?.saveData || connection?.effectiveType === "2g"
+        ? 0.75
+        : connection?.effectiveType === "3g"
+          ? 1.5
+          : 2.5;
     const rootMargin = `${Math.round(window.innerHeight * viewportMultiplier)}px 0px`;
     const observer = new IntersectionObserver(
       ([entry]) => {
@@ -130,35 +158,45 @@ export function MomentCard({
 
   useEffect(() => {
     if (!inPrefetchZone) return;
-    for (const item of galleryMedia.filter((item) => item.kind === "image")) {
-      const url = urls[item.object_key];
-      if (!url) continue;
-      const preload = new Image();
-      preload.decoding = "async";
-      preload.src = url;
-    }
-  }, [galleryMedia, inPrefetchZone, urls]);
+    const url = urls[tileMedia.object_key];
+    if (tileMedia.kind !== "image" || !url) return;
+    const preload = new Image();
+    preload.decoding = "async";
+    preload.src = url;
+  }, [tileMedia, inPrefetchZone, urls]);
 
   useEffect(() => {
-    if (viewerIndex === null || moment.media.length === 0) return;
+    if (!viewing || missing) return;
     let active = true;
-    const keys = moment.media.map(item => item.object_key);
+    const keys = moment.media.map((item) => item.object_key);
     setDisplayError(false);
     setDisplayUrls({});
     viewRequestedAt.current = Date.now();
     void fetchViewUrls(moment.family_id, keys, { purpose: "display" })
-      .then(result => {
+      .then((result) => {
         if (!active) return;
-        if (keys.some(key => !result[key])) setDisplayError(true);
+        if (keys.some((key) => !result[key])) setDisplayError(true);
         else setDisplayUrls(result);
       })
-      .catch(() => { if (active) setDisplayError(true); });
-    return () => { active = false; };
-  }, [moment.family_id, moment.media, viewerIndex, displayAttempt]);
+      .catch(() => {
+        if (active) setDisplayError(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, [moment.family_id, moment.media, viewing, missing, displayAttempt]);
 
-  const viewerMedia = useMemo(() => moment.media.map(item => ({
-    id: item.id, kind: item.kind, url: displayUrls[item.object_key],
-  })).filter(item => item.url), [displayUrls, moment.media]);
+  const viewerMedia = useMemo(
+    () =>
+      moment.media
+        .map((item) => ({
+          id: item.id,
+          kind: item.kind,
+          url: displayUrls[item.object_key],
+        }))
+        .filter((item) => item.url),
+    [displayUrls, moment.media],
+  );
 
   async function setReaction(emoji: ReactionEmoji) {
     const supabase = createClient();
@@ -169,7 +207,8 @@ export function MomentCard({
         .delete()
         .eq("moment_id", moment.id)
         .eq("user_id", currentUserId)
-        .select("moment_id").single();
+        .select("moment_id")
+        .single();
       if (deleteError) {
         showToast(interactionError("remove reaction", deleteError.code), "error");
         return;
@@ -200,27 +239,31 @@ export function MomentCard({
   async function addComment(event: FormEvent) {
     event.preventDefault();
     const body = draft.trim();
-    if (!body) return;
-    const supabase = createClient();
-    const { data, error: insertError } = await supabase
-      .from("comments")
-      .insert({
-        moment_id: moment.id,
-        family_id: moment.family_id,
-        user_id: currentUserId,
-        body,
-      })
-      .select("id, user_id, body, created_at")
-      .single();
-    if (insertError || !data) {
-      showToast(interactionError("add comment", insertError?.code), "error");
-      return;
+    if (!body || sending) return;
+    setSending(true);
+    setCommentError(null);
+    try {
+      const { data, error } = await createClient()
+        .from("comments")
+        .insert({
+          moment_id: moment.id,
+          family_id: moment.family_id,
+          user_id: currentUserId,
+          body,
+        })
+        .select("id, user_id, body, created_at")
+        .single();
+      if (error || !data) {
+        setCommentError(interactionError("add comment", error?.code));
+        return;
+      }
+      setComments((current) => [...current, { ...data, author_name: "You" }]);
+      setDraft("");
+    } catch {
+      setCommentError(interactionError("add comment"));
+    } finally {
+      setSending(false);
     }
-    setComments((current) => [
-      ...current,
-      { ...data, author_name: "You" },
-    ]);
-    setDraft("");
   }
 
   async function removeComment(id: string) {
@@ -250,203 +293,336 @@ export function MomentCard({
 
   return (
     <>
-      <article ref={cardRef} className={cn("group relative min-w-0", featured && "col-span-2 sm:col-span-3", className)}>
+      <article
+        ref={cardRef}
+        className={cn("group relative min-w-0", featured && "col-span-2 sm:col-span-3", className)}
+      >
         <button
           type="button"
           className={cn(
-            "relative block w-full overflow-hidden rounded-[1.75rem] bg-cream-100 text-left shadow-sm ring-1 ring-cream-200 transition duration-300 hover:-translate-y-0.5 hover:shadow-premium focus:outline-none focus:ring-2 focus:ring-forest-700 focus:ring-offset-2",
+            "relative block w-full overflow-hidden rounded-[1.75rem] bg-cream-100 text-left shadow-sm ring-1 ring-cream-200 transition duration-300 motion-safe:hover:-translate-y-0.5 hover:shadow-premium focus:outline-none focus:ring-2 focus:ring-forest-700 focus:ring-offset-2",
             featured ? "aspect-[16/9]" : "aspect-square",
           )}
-          onClick={() => { renewed.current = false; setDisplayUrls({}); setDisplayError(false); setViewerIndex(0); }}
-          aria-label={`Open memory from ${formatWhen(moment.occurred_at)}`}
+          onClick={() => {
+            renewed.current = false;
+            setDisplayUrls({});
+            setDisplayError(false);
+            setSelectedId(tileMedia.id);
+          }}
+          ref={trigger}
+          aria-haspopup="dialog"
+          aria-label={`${action}${ordinal}, ${formatWhen(moment.occurred_at)}, memory ${memoryNumber}`}
         >
-          {galleryMedia.map((item) => {
-              const src = urls[item.object_key];
-              return (
-                <div
-                  key={item.id}
+          <div className="absolute inset-0 overflow-hidden">
+            {src ? (
+              <>
+                {tileMedia.placeholder_data_url && (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={tileMedia.placeholder_data_url}
+                    alt=""
+                    aria-hidden="true"
+                    className="absolute inset-0 h-full w-full scale-105 object-cover blur-md"
+                  />
+                )}
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={src}
+                  onError={() => recoverThumbnail(tileMedia.object_key)}
+                  alt=""
+                  loading={featured || inPrefetchZone ? "eager" : "lazy"}
+                  decoding="async"
+                  fetchPriority={featured ? "high" : "auto"}
+                  sizes="(max-width: 768px) 50vw, (max-width: 1200px) 33vw, 25vw"
                   className={cn(
-                    "absolute inset-0 overflow-hidden",
+                    "relative h-full w-full object-cover transition-opacity duration-300 motion-reduce:transition-none",
+                    featured ? "object-top" : "object-center",
                   )}
-                >
-                  {src ? (
-                    <>
-                      {item.placeholder_data_url && (
-                        // eslint-disable-next-line @next/next/no-img-element
-                        <img src={item.placeholder_data_url} alt="" aria-hidden="true" className="absolute inset-0 h-full w-full scale-105 object-cover blur-md" />
-                      )}
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img
-                        src={src}
-                        onError={() => recoverThumbnail(item.object_key)}
-                        alt=""
-                        loading={featured || inPrefetchZone ? "eager" : "lazy"}
-                        decoding="async"
-                        fetchPriority={featured ? "high" : "auto"}
-                        sizes="(max-width: 768px) 50vw, (max-width: 1200px) 33vw, 25vw"
-                        className={cn(
-                          "relative h-full w-full object-cover transition-opacity duration-300 motion-reduce:transition-none",
-                          featured ? "object-top" : "object-center",
-                        )}
-                      />
-                    </>
-                  ) : (
-                    item.placeholder_data_url ? (
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <img src={item.placeholder_data_url} alt="" aria-hidden="true" className="h-full w-full scale-105 object-cover blur-md" />
-                    ) : <div className="h-full w-full animate-shimmer" />
-                  )}
+                />
+              </>
+            ) : tileMedia.placeholder_data_url ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                src={tileMedia.placeholder_data_url}
+                alt=""
+                aria-hidden="true"
+                className="h-full w-full scale-105 object-cover blur-md"
+              />
+            ) : (
+              <div className="h-full w-full animate-shimmer" />
+            )}
 
-                  {item.kind === "video" && (
-                    <div className="absolute inset-0 flex items-center justify-center">
-                      <div className="flex h-12 w-12 items-center justify-center rounded-full bg-black/35 text-white backdrop-blur-md">
-                        <Play className="ml-1 h-5 w-5 fill-current" aria-hidden="true" />
-                      </div>
-                    </div>
-                  )}
-
-                  {featured && (
-                    <div className="absolute inset-0 bg-gradient-to-t from-ink-900/60 via-ink-900/10 to-transparent" />
-                  )}
-
-                  {featured && (
-                    <div className="absolute inset-x-0 bottom-0 flex items-end justify-between gap-3 p-4 sm:p-5">
-                      <div className="max-w-[70%]">
-                        <p className="text-xl font-black leading-tight text-white sm:text-2xl">
-                          {moment.caption || moment.child_name}
-                        </p>
-                      </div>
-                    </div>
-                  )}
-
-                  {(reactions.length > 0 || comments.length > 0) && (
-                    <div className="absolute inset-x-3 bottom-3 flex items-center justify-end gap-1.5">
-                      {reactions.length > 0 && (
-                        <span className="inline-flex items-center gap-1 rounded-full bg-black/45 px-2 py-1 text-[10px] font-bold text-white backdrop-blur-sm">
-                          {reactionSummary.map(([emoji, count]) => (
-                            <span key={emoji}>{emoji} {count}</span>
-                          ))}
-                        </span>
-                      )}
-                      {comments.length > 0 && (
-                        <span className="inline-flex items-center gap-1 rounded-full bg-black/45 px-2 py-1 text-[10px] font-bold text-white backdrop-blur-sm">
-                          <MessageCircle className="h-3 w-3" />
-                          {comments.length}
-                        </span>
-                      )}
-                    </div>
-                  )}
-
+            {tileMedia.kind === "video" && (
+              <div className="absolute inset-0 flex items-center justify-center">
+                <div className="flex h-12 w-12 items-center justify-center rounded-full bg-black/75 text-white backdrop-blur-md">
+                  <Play className="ml-1 h-5 w-5 fill-current" aria-hidden="true" />
                 </div>
-              );
-            })}
+              </div>
+            )}
+
+            {featured && (
+              <div className="absolute inset-x-3 top-3 flex">
+                <div className="max-w-full rounded-lg bg-black/80 px-3 py-1">
+                  <p className="line-clamp-2 text-left text-base font-bold leading-tight text-white [overflow-wrap:anywhere]">
+                    {moment.caption || moment.child_name}
+                  </p>
+                </div>
+              </div>
+            )}
+
+            {(reactions.length > 0 || comments.length > 0) && (
+              <div className="absolute inset-x-2 bottom-2 flex flex-wrap items-center justify-end gap-1">
+                {reactions.length > 0 && (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-black/80 px-2 py-1 text-sm font-bold text-white backdrop-blur-sm">
+                    {reactionSummary.map(([emoji, count]) => (
+                      <span key={emoji}>
+                        {emoji} {count}
+                      </span>
+                    ))}
+                  </span>
+                )}
+                {comments.length > 0 && (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-black/80 px-2 py-1 text-sm font-bold text-white backdrop-blur-sm">
+                    <MessageCircle className="h-3 w-3" />
+                    {comments.length}
+                  </span>
+                )}
+              </div>
+            )}
+          </div>
         </button>
       </article>
 
-      {viewerIndex !== null && (displayError || !viewerMedia.length) && (
-        <div className="fixed inset-0 z-[100] bg-ink-900 p-6 pt-24 text-center text-white" role="status">
-          {displayError ? <>
-            <p>Could not open this memory. Check your connection or family access.</p>
-            <button className="mt-4 min-h-12 rounded-xl bg-white px-6 font-bold text-ink-900"
-              onClick={() => { renewed.current = false; setDisplayAttempt(n => n + 1); }}>Try again</button>
-          </> : "Opening memory…"}
-          <button className="ml-4 min-h-12 underline" onClick={() => setViewerIndex(null)}>Close</button>
-        </div>
-      )}
-      <MediaViewer
-        onUnavailable={recoverView}
-        isOpen={viewerIndex !== null && !displayError && viewerMedia.length > 0}
-        onClose={() => setViewerIndex(null)}
-        media={viewerMedia}
-        initialIndex={viewerIndex ?? 0}
-      />
-
-      {viewerIndex !== null && (
-        <div className="fixed inset-x-0 bottom-0 z-[120] max-h-[48vh] overflow-y-auto border-t border-white/10 bg-ink-900/95 p-5 text-white shadow-2xl backdrop-blur-xl md:inset-x-auto md:right-0 md:top-0 md:w-[22rem] md:max-h-none md:border-l md:border-t-0 md:p-7">
-          <div className="flex items-start justify-between gap-4">
-            <div>
-              <p className="text-lg font-black">{moment.child_name}</p>
-              <p className="mt-1 text-sm font-bold text-white/60">{ageLabel} · {formatWhen(moment.occurred_at)}</p>
-            </div>
-            <div className="flex gap-1">
-              {canEdit && (
-                <>
-                  <button type="button" onClick={() => setEditOpen(true)} className="rounded-lg p-2 text-white/70 hover:bg-white/10 hover:text-white" aria-label="Edit memory"><Edit3 className="h-4 w-4" /></button>
-                  <button type="button" onClick={() => setDeleteOpen(true)} className="rounded-lg p-2 text-white/70 hover:bg-white/10 hover:text-white" aria-label="Delete memory"><Trash2 className="h-4 w-4" /></button>
-                </>
-              )}
-              <button type="button" onClick={() => setViewerIndex(null)} className="rounded-lg p-2 text-white/70 hover:bg-white/10 hover:text-white" aria-label="Close memory"><X className="h-5 w-5" /></button>
-            </div>
-          </div>
-          {moment.caption && <p className="mt-5 text-base leading-relaxed text-white/90">{moment.caption}</p>}
-          <p className="mt-4 text-xs font-bold text-white/50">Added by {moment.creator_name}{edited ? " · Edited" : ""}</p>
-          <div className="mt-6 flex items-center gap-2 border-t border-white/10 pt-5">
-            <button type="button" aria-label={memoryActionLabel("React", reactions.length)} aria-expanded={reactionsOpen} onClick={() => setReactionsOpen((open) => !open)} className="flex items-center gap-2 rounded-full bg-white/10 px-3 py-2 text-sm font-bold hover:bg-white/15">
-              {reactionSummary.length > 0 ? (
-                reactionSummary.map(([emoji, count]) => <span key={emoji}>{emoji} {count}</span>)
-              ) : (
-                <><Heart className="h-4 w-4" /> React</>
-              )}
-            </button>
-            <button type="button" aria-label={memoryActionLabel("Comments", comments.length)} aria-expanded={commentsOpen} onClick={() => setCommentsOpen((open) => !open)} className="flex items-center gap-2 rounded-full bg-white/10 px-3 py-2 text-sm font-bold hover:bg-white/15">
-              <MessageCircle className="h-4 w-4" /> {comments.length || "Comments"}
-            </button>
-          </div>
-          {reactionsOpen && (
-            <div className="mt-3 flex gap-2">
-              {REACTION_EMOJIS.map((emoji) => (
-                <button key={emoji} type="button" onClick={() => void setReaction(emoji)} className={cn("rounded-full px-3 py-2 text-lg", mine === emoji ? "bg-forest-600" : "bg-white/10 hover:bg-white/15")} aria-pressed={mine === emoji} aria-label={`React ${emoji}`}>
-                  {emoji}
+      {viewing && (
+        <MemoryDialog
+          trigger={trigger}
+          onDismiss={() => {
+            if (deleteOpen) setDeleteOpen(false);
+            else if (editOpen) setEditOpen(false);
+            else closeViewer();
+          }}
+        >
+          <div inert={editOpen || deleteOpen} className="relative z-0">
+            {(missing || displayError || !viewerMedia.length) && (
+              <div
+                className="fixed inset-x-0 top-0 bottom-[48dvh] overflow-auto md:bottom-0 md:right-[var(--panel-width)] z-[100] bg-ink-900 p-6 pt-12 text-center text-white"
+                role="status"
+              >
+                {missing ? (
+                  <p>This item is no longer available. Close to return to Memory Lane.</p>
+                ) : displayError ? (
+                  <>
+                    <p>Could not open this memory. Check your connection or family access.</p>
+                    <button
+                      className="mt-4 min-h-12 rounded-xl bg-white px-6 font-bold text-ink-900"
+                      onClick={() => {
+                        renewed.current = false;
+                        setDisplayAttempt((n) => n + 1);
+                      }}
+                    >
+                      Try again
+                    </button>
+                  </>
+                ) : (
+                  "Opening memory…"
+                )}
+                <button className="ml-4 min-h-12 underline" onClick={closeViewer}>
+                  Close
                 </button>
-              ))}
-            </div>
-          )}
-          {commentsOpen && (
-            <div className="mt-5 border-t border-white/10 pt-5">
-              <div className="space-y-3">
-                {comments.length === 0 ? <p className="text-sm text-white/50">No comments yet.</p> : comments.map((comment) => (
-                  <div key={comment.id} className="flex items-start justify-between gap-3 text-sm"><div><span className="font-black">{comment.author_name}</span><span className="ml-2 text-white/75">{comment.body}</span></div>{(comment.user_id === currentUserId || isParent) && <button type="button" onClick={() => void removeComment(comment.id)} className="shrink-0 text-white/50 hover:text-white" aria-label="Delete comment"><Trash2 className="h-3.5 w-3.5" /></button>}</div>
-                ))}
               </div>
-              <form onSubmit={(event) => void addComment(event)} className="mt-4 flex gap-2">
-                <label htmlFor={`comment-${moment.id}`} className="sr-only">Add a comment</label>
-                <input id={`comment-${moment.id}`} value={draft} onChange={(event) => setDraft(event.target.value)} placeholder="Write a comment..." maxLength={2000} className="min-w-0 flex-1 rounded-xl bg-white/10 px-3 py-2 text-sm text-white placeholder:text-white/40 outline-none focus:ring-2 focus:ring-forest-500" />
-                <button type="submit" disabled={!draft.trim()} className="rounded-xl bg-forest-600 px-3 py-2 text-sm font-black disabled:opacity-40">Send</button>
-              </form>
-            </div>
-          )}
-        </div>
-      )}
+            )}
+            {!missing && !displayError && viewerMedia.length > 0 && (
+              <MediaViewer
+                onUnavailable={recoverView}
+                onClose={closeViewer}
+                media={viewerMedia}
+                currentId={selectedId}
+                onSelect={setSelectedId}
+                suspended={editOpen || deleteOpen}
+              />
+            )}
+            {!missing && !displayError && viewerMedia.length > 0 && (
+              <div className="fixed inset-x-0 bottom-0 z-[120] [overflow-wrap:anywhere] max-h-[48dvh] overflow-y-auto border-t border-white/10 bg-ink-900/95 p-5 text-white shadow-2xl backdrop-blur-xl md:inset-x-auto md:right-0 md:top-0 md:w-[var(--panel-width)] md:max-h-none md:border-l md:border-t-0 md:p-7">
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div>
+                    <p className="text-lg font-black">{moment.child_name}</p>
+                    <p className="mt-1 text-sm font-bold text-white/80">
+                      {ageLabel} · {formatWhen(moment.occurred_at)}
+                    </p>
+                  </div>
+                  <div className="flex shrink-0 gap-1">
+                    {canEdit && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={(event) => {
+                            panelTrigger.current = event.currentTarget;
+                            setEditOpen(true);
+                          }}
+                          className="grid shrink-0 place-items-center rounded-lg p-2 text-white/90 hover:bg-white/10 hover:text-white"
+                          aria-label="Edit memory"
+                        >
+                          <Edit3 className="h-4 w-4" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={(event) => {
+                            panelTrigger.current = event.currentTarget;
+                            setDeleteOpen(true);
+                          }}
+                          className="grid shrink-0 place-items-center rounded-lg p-2 text-white/90 hover:bg-white/10 hover:text-white"
+                          aria-label="Delete memory"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </button>
+                      </>
+                    )}
+                    <button
+                      type="button"
+                      onClick={closeViewer}
+                      className="grid shrink-0 place-items-center rounded-lg p-2 text-white/90 hover:bg-white/10 hover:text-white"
+                      aria-label="Close memory"
+                    >
+                      <X className="h-5 w-5" />
+                    </button>
+                  </div>
+                </div>
+                {moment.caption && <p className="mt-5 text-base leading-relaxed text-white/90">{moment.caption}</p>}
+                <p className="mt-4 text-sm font-bold text-white/80">
+                  Added by {moment.creator_name}
+                  {edited ? " · Edited" : ""}
+                </p>
+                <div className="mt-6 flex flex-wrap items-center gap-2 border-t border-white/10 pt-5">
+                  <button
+                    type="button"
+                    aria-label={memoryActionLabel("React", reactions.length)}
+                    aria-expanded={reactionsOpen}
+                    onClick={() => setReactionsOpen((open) => !open)}
+                    className="flex flex-wrap items-center gap-2 rounded-full bg-white/10 px-3 py-2 text-sm font-bold hover:bg-white/15"
+                  >
+                    {reactionSummary.length > 0 ? (
+                      reactionSummary.map(([emoji, count]) => (
+                        <span key={emoji}>
+                          {emoji} {count}
+                        </span>
+                      ))
+                    ) : (
+                      <>
+                        <Heart className="h-4 w-4" /> React
+                      </>
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    aria-label={memoryActionLabel("Comments", comments.length)}
+                    aria-expanded={commentsOpen}
+                    onClick={() => setCommentsOpen((open) => !open)}
+                    className="flex flex-wrap items-center gap-2 rounded-full bg-white/10 px-3 py-2 text-sm font-bold hover:bg-white/15"
+                  >
+                    <MessageCircle className="h-4 w-4" /> {comments.length || "Comments"}
+                  </button>
+                </div>
+                {reactionsOpen && (
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    {REACTION_EMOJIS.map((emoji) => (
+                      <button
+                        key={emoji}
+                        type="button"
+                        onClick={() => void setReaction(emoji)}
+                        className={cn(
+                          "rounded-full px-3 py-2 text-lg",
+                          mine === emoji ? "bg-forest-600" : "bg-white/10 hover:bg-white/15",
+                        )}
+                        aria-pressed={mine === emoji}
+                        aria-label={`React ${emoji}`}
+                      >
+                        {emoji}
+                      </button>
+                    ))}
+                  </div>
+                )}
+                {commentsOpen && (
+                  <div className="mt-5 border-t border-white/10 pt-5">
+                    <div className="space-y-3">
+                      {comments.length === 0 ? (
+                        <p className="text-sm text-white/80">No comments yet.</p>
+                      ) : (
+                        comments.map((comment) => (
+                          <div key={comment.id} className="flex items-start justify-between gap-3 text-sm">
+                            <div>
+                              <span className="font-black">{comment.author_name}</span>
+                              <span className="mt-1 block text-white/80">{comment.body}</span>
+                            </div>
+                            {(comment.user_id === currentUserId || isParent) && (
+                              <button
+                                type="button"
+                                onClick={() => void removeComment(comment.id)}
+                                className="grid shrink-0 place-items-center rounded-lg text-white/90 hover:bg-white/10 hover:text-white"
+                                aria-label="Delete comment"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
+                            )}
+                          </div>
+                        ))
+                      )}
+                    </div>
+                    <form onSubmit={(event) => void addComment(event)} className="mt-4 flex flex-wrap gap-2">
+                      <label htmlFor={`comment-${moment.id}`} className="sr-only">
+                        Add a comment
+                      </label>
+                      <input
+                        id={`comment-${moment.id}`}
+                        value={draft}
+                        readOnly={sending}
+                        onChange={(event) => setDraft(event.target.value)}
+                        placeholder="Write a comment..."
+                        maxLength={2000}
+                        className="min-w-0 basis-[8rem] grow rounded-xl bg-white/10 px-3 py-2 text-base text-white placeholder:text-white/80 focus:ring-2 focus:ring-white"
+                      />
+                      <button
+                        type="submit"
+                        aria-busy={sending}
+                        disabled={sending || !draft.trim()}
+                        className="min-w-24 rounded-xl bg-forest-600 px-3 py-2 text-sm font-black hover:bg-forest-800 disabled:bg-white/20 disabled:text-white"
+                      >
+                        {sending ? "Sending…" : "Send"}
+                      </button>
+                    </form>
+                    {commentError && (
+                      <p role="alert" className="mt-2 text-sm font-bold text-white">
+                        {commentError}
+                      </p>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+          <EditMomentModal
+            open={editOpen}
+            moment={moment}
+            familyId={moment.family_id}
+            childDateOfBirth={moment.child_date_of_birth}
+            childName={moment.child_name}
+            onClose={() => setEditOpen(false)}
+            onSaved={(updated, newUrlsMap) => {
+              setEditOpen(false);
+              onUpdated(updated, newUrlsMap);
+            }}
+            onNewUrls={onNewUrls}
+          />
 
+          <DeleteMomentDialog
+            open={deleteOpen}
+            momentCaption={moment.caption}
+            mediaCount={moment.media.length}
+            onClose={() => setDeleteOpen(false)}
+            onConfirm={confirmDelete}
+          />
 
-      <EditMomentModal
-        open={editOpen}
-        moment={moment}
-        familyId={moment.family_id}
-        childDateOfBirth={moment.child_date_of_birth}
-        childName={moment.child_name}
-        onClose={() => setEditOpen(false)}
-        onSaved={(updated, newUrlsMap) => {
-          setEditOpen(false);
-          onUpdated(updated, newUrlsMap);
-        }}
-        onNewUrls={onNewUrls}
-      />
-
-      <DeleteMomentDialog
-        open={deleteOpen}
-        momentCaption={moment.caption}
-        mediaCount={moment.media.length}
-        onClose={() => setDeleteOpen(false)}
-        onConfirm={confirmDelete}
-      />
-
-      {toast && (
-        <Toast 
-          message={toast.message} 
-          type={toast.type} 
-          onClose={hideToast} 
-        />
+          {toast && <Toast message={toast.message} type={toast.type} onClose={hideToast} />}
+        </MemoryDialog>
       )}
     </>
   );

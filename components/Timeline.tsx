@@ -390,7 +390,7 @@ export function Timeline({
   function scrollToPeriod(period: MemoryPeriod) {
     const section = document.querySelector<HTMLElement>(`[data-memory-periods~="${period.key}"]`);
     if (section) {
-      section.scrollIntoView({ behavior: "smooth", block: "start" });
+      section.scrollIntoView({ behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" });
       setPendingJump(null);
     }
   }
@@ -502,14 +502,14 @@ export function Timeline({
             <div className="relative pl-5 sm:pl-7">
               <span className="absolute -left-[1.2rem] top-1.5 h-2.5 w-2.5 rounded-full bg-forest-700 ring-4 ring-cream-50 sm:-left-[1.45rem]" aria-hidden="true" />
               {chapterIndex === 0 ? (
-                <div className="mb-5 flex items-start justify-between gap-3">
+                <div className="mb-5 flex flex-wrap items-start justify-between gap-3">
                   {featuredAside}
                   {periods.length > 1 ? (
                     <div className="relative flex shrink-0 flex-col items-end">
                       <button
                         type="button"
                         onClick={() => setPickerOpen((open) => !open)}
-                        className="flex min-h-tap items-center gap-1.5 rounded-full bg-cream-50/95 px-3 py-1.5 text-xs font-black text-ink-900 shadow-sm ring-1 ring-cream-200 backdrop-blur-md"
+                        className="flex min-h-tap items-center gap-1.5 rounded-full bg-cream-50/95 px-3 py-1.5 text-sm font-black text-ink-900 shadow-sm ring-1 ring-cream-200 backdrop-blur-md"
                         aria-haspopup="dialog"
                         aria-expanded={pickerOpen}
                         aria-label={activePeriod ? `Jump to ${monthLabel(activePeriod.month)} ${activePeriod.year}` : "Jump to a memory period"}
@@ -523,7 +523,6 @@ export function Timeline({
                           <div className="fixed left-3 right-3 top-20 z-[60] max-h-[calc(100dvh-9rem)] overflow-y-auto rounded-2xl bg-cream-50 p-4 shadow-2xl ring-1 ring-cream-200 md:inset-x-auto md:right-4 md:top-20 md:w-80 md:p-4" role="dialog" aria-label="Jump to memories">
                             <div className="flex items-center justify-between">
                               <div>
-                                <p className="text-[10px] font-black uppercase tracking-[0.2em] text-forest-700">Memory Lane</p>
                                 <h2 className="mt-1 text-lg font-black text-ink-900">Jump to memories</h2>
                               </div>
                               <button type="button" onClick={() => setPickerOpen(false)} className="btn-ghost px-3 text-sm">Close</button>
@@ -537,7 +536,7 @@ export function Timeline({
                                       const firstPeriod = yearPeriods[0];
                                       if (firstPeriod) choosePeriod(firstPeriod);
                                     }}
-                                    className={cn("rounded-lg px-3 py-2 text-sm font-black", activeYear === year ? "bg-forest-700 text-white" : "bg-cream-100 text-ink-700")}
+                                    className={cn("min-h-11 min-w-11 rounded-lg px-3 py-2 text-sm font-black", activeYear === year ? "bg-forest-700 text-white" : "bg-cream-100 text-ink-700")}
                                     aria-pressed={activeYear === year}
                                   >
                                     {year}
@@ -548,12 +547,12 @@ export function Timeline({
                                         key={period.key}
                                         type="button"
                                         onClick={() => choosePeriod(period)}
-                                        className={cn("min-h-tap rounded-lg px-2 py-2 text-xs font-bold", selectedPeriod === period.key ? "bg-forest-100 text-forest-800 ring-1 ring-forest-700" : "bg-white text-ink-700 ring-1 ring-cream-200")}
+                                        className={cn("min-h-tap min-w-11 rounded-lg px-2 py-2 text-sm font-bold", selectedPeriod === period.key ? "bg-forest-100 text-forest-800 ring-1 ring-forest-700" : "bg-white text-ink-700 ring-1 ring-cream-200")}
                                         aria-pressed={selectedPeriod === period.key}
                                         aria-label={`${monthLabel(period.month)} ${period.year}, ${period.count} photos and videos`}
                                       >
                                         {monthLabel(period.month, "short")}
-                                        <span className="mt-0.5 block text-[10px] font-semibold text-ink-500">{period.count} items</span>
+                                        <span className="mt-0.5 block text-sm font-semibold text-ink-700">{period.count} items</span>
                                       </button>
                                     ))}
                                   </div>
@@ -567,7 +566,7 @@ export function Timeline({
                   ) : null}
                 </div>
               ) : null}
-              <p className="text-[10px] font-black uppercase tracking-[0.24em] text-forest-700">{chapter.title}</p>
+              <p className="text-sm font-bold text-forest-800">{chapter.title}</p>
               <div className="mt-1 flex flex-wrap items-baseline gap-x-3 gap-y-1">
                 <h2 className="font-serif text-2xl font-bold text-ink-900">{chapter.ageLabel}</h2>
                 <p className="text-sm font-bold text-ink-500">{chapter.rangeLabel}</p>
@@ -590,7 +589,8 @@ export function Timeline({
                     onUpdated={handleMomentUpdated}
                     onDeleted={handleMomentDeleted}
                     onNewUrls={handleNewMediaUrls}
-                    displayMedia={[media]}
+                    tileMedia={media}
+                    memoryNumber={momentIndex + 1}
                   />
                 )),
               )}
@@ -611,7 +611,7 @@ export function Timeline({
         <div className="mt-8 flex items-center justify-center gap-3 rounded-2xl bg-clay-50 px-4 py-3 text-sm text-clay-600" role="alert">
           <AlertCircle className="h-4 w-4 shrink-0" />
           <span>We couldn&apos;t load older memories.</span>
-          <button type="button" className="font-black underline underline-offset-2" onClick={() => void loadPage()}>
+          <button type="button" className="min-h-11 min-w-11 font-black underline underline-offset-2" onClick={() => void loadPage()}>
             Try again
           </button>
         </div>
@@ -622,7 +622,7 @@ export function Timeline({
       {hasMore && !loading ? (
         <button
           type="button"
-          className="sr-only mt-2 rounded-lg px-3 py-2 text-sm font-bold text-forest-700 focus:not-sr-only focus:block"
+          className="sr-only mt-2 rounded-lg px-3 py-2 text-sm font-bold text-forest-700 focus:not-sr-only focus:block focus:min-h-11"
           onClick={() => void loadPage()}
         >
           Load older memories
@@ -631,7 +631,7 @@ export function Timeline({
 
       {!hasMore && moments.length > 0 && (
         <div className="mt-12 text-center">
-          <p className="text-sm font-bold uppercase tracking-wider text-ink-500">
+          <p className="text-sm font-bold text-ink-500">
             The beginning of {childName}&apos;s story
           </p>
         </div>

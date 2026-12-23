@@ -40,3 +40,23 @@ The existing dark media viewer remains the immersive surface. Memory context sho
 - The child name, age, chapter title, and dates remain real text headings.
 - Existing keyboard focus styles, button semantics, dialog behavior, signed media authorization, and pagination are preserved.
 - Mobile keeps photos wide and chapter metadata compact; desktop gains the larger hero composition.
+
+## Sprint 6 viewer and controls
+
+Each Memory Lane tile carries the media ID it represents. The viewer tracks that
+ID through reordering, navigation and link renewal. An unavailable item must
+never be replaced by another photo. A native dialog keeps the viewer above the
+navigation and restores focus to its source. Nested edit and delete actions
+return focus to the action that opened them.
+
+Keep Nunito for controls and Fraunces for album headings. On cream, small
+action text uses dark terracotta (6.61 to 1). White text on the primary button
+is 5.06 to 1. Field borders and placeholders use opaque ink on white (6.35
+to 1). Preserve 48 px shared buttons and at least 44 px compact targets.
+Respect reduced motion for transitions, skeletons and timeline jumps.
+
+Test a three-photo memory by opening each tile with touch and keyboard. Move
+between items, reorder or remove the selection, retry a failed link and close
+with Escape. Check the source tile still has focus without a page jump. At
+large text sizes, verify comments and actions remain reachable by scrolling
+the details panel. Include eight media items, a long name and a failed post.

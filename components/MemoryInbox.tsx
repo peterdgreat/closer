@@ -374,7 +374,7 @@ export function MemoryInbox({
                     <div key={item.id} className="relative aspect-square overflow-hidden rounded-lg bg-cream-100">
                       {previewUrls.current.has(item.id) ? <Image src={previewUrls.current.get(item.id)!} alt="Selected photo" fill unoptimized sizes="(max-width: 640px) 33vw, 25vw" className="object-cover" /> : <div className="flex h-full flex-col items-center justify-center gap-1 text-forest-800"><Video className="h-6 w-6" /><span className="text-xs font-bold">Video</span></div>}
                       <button type="button" onClick={() => removeItem(group.id, item.id)} aria-label={`Remove selected ${kindName(item.file)}`} className="absolute right-1 top-1 flex h-11 w-11 items-center justify-center rounded-full bg-ink-900/75 text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-white"><Trash2 className="h-4 w-4" /></button>
-                      {item.duplicateKind && <span className="absolute inset-x-1 bottom-1 rounded bg-white/95 px-2 py-1 text-center text-[10px] font-bold text-ink-900">{item.duplicateKind === "batch" ? "Duplicate in this selection" : `Already in Memory Lane · ${new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", year: "numeric" }).format(new Date(item.existingDate!))}`}</span>}
+                      {item.duplicateKind && <span className="pointer-events-none absolute inset-x-0 bottom-0 bg-white/95 py-1 text-center text-sm font-bold text-ink-900">Duplicate</span>}
                     </div>
                   ))}
                 </div>
@@ -382,7 +382,7 @@ export function MemoryInbox({
                   <div key={`${item.id}-duplicate-controls`} className="mt-2 flex flex-wrap items-center gap-2 border-l-2 border-cream-300 pl-3 text-sm">
                     <span className="font-semibold text-ink-700">{item.duplicateKind === "batch" ? "This file also appears in your selection." : "This exact file is already in this child’s Memory Lane."}</span>
                     {item.duplicateKind === "archive" && item.existingDate && (
-                      <Link href={`/home?year=${new Date(item.existingDate).getUTCFullYear()}&month=${new Date(item.existingDate).getUTCMonth() + 1}`} className="inline-flex min-h-11 items-center font-bold text-forest-800">View existing month</Link>
+                      <Link href={`/home?year=${new Date(item.existingDate).getUTCFullYear()}&month=${new Date(item.existingDate).getUTCMonth() + 1}`} className="inline-flex min-h-11 items-center font-bold text-forest-800">View month for {new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", year: "numeric" }).format(new Date(item.existingDate))}</Link>
                     )}
                     <button type="button" onClick={() => setIncluded(group.id, item.id, !item.include)} aria-label={item.include ? "Skip this exact duplicate" : "Add this duplicate anyway"} className="min-h-11 rounded-lg border border-cream-300 px-3 font-bold text-forest-800 hover:bg-forest-50">{item.include ? "Skip" : "Add anyway"}</button>
                     <span className="text-xs font-bold text-ink-500">{item.include ? "Will be added" : "Skipped"}</span>
