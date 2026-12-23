@@ -4,6 +4,7 @@ import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { REACTION_EMOJIS, type ReactionEmoji } from "@/lib/database.types";
 import type { TimelineMoment } from "@/components/Timeline";
+import { memoryActionLabel } from "@/lib/memory-lane";
 import { formatChildAgeAt } from "@/lib/age";
 import { DeleteMomentDialog } from "@/components/DeleteMomentDialog";
 import { EditMomentModal } from "@/components/EditMomentModal";
@@ -364,14 +365,14 @@ export function MomentCard({
           {moment.caption && <p className="mt-5 text-base leading-relaxed text-white/90">{moment.caption}</p>}
           <p className="mt-4 text-xs font-bold text-white/50">Added by {moment.creator_name}{edited ? " · Edited" : ""}</p>
           <div className="mt-6 flex items-center gap-2 border-t border-white/10 pt-5">
-            <button type="button" aria-expanded={reactionsOpen} onClick={() => setReactionsOpen((open) => !open)} className="flex items-center gap-2 rounded-full bg-white/10 px-3 py-2 text-sm font-bold hover:bg-white/15">
+            <button type="button" aria-label={memoryActionLabel("React", reactions.length)} aria-expanded={reactionsOpen} onClick={() => setReactionsOpen((open) => !open)} className="flex items-center gap-2 rounded-full bg-white/10 px-3 py-2 text-sm font-bold hover:bg-white/15">
               {reactionSummary.length > 0 ? (
                 reactionSummary.map(([emoji, count]) => <span key={emoji}>{emoji} {count}</span>)
               ) : (
                 <><Heart className="h-4 w-4" /> React</>
               )}
             </button>
-            <button type="button" aria-expanded={commentsOpen} onClick={() => setCommentsOpen((open) => !open)} className="flex items-center gap-2 rounded-full bg-white/10 px-3 py-2 text-sm font-bold hover:bg-white/15">
+            <button type="button" aria-label={memoryActionLabel("Comments", comments.length)} aria-expanded={commentsOpen} onClick={() => setCommentsOpen((open) => !open)} className="flex items-center gap-2 rounded-full bg-white/10 px-3 py-2 text-sm font-bold hover:bg-white/15">
               <MessageCircle className="h-4 w-4" /> {comments.length || "Comments"}
             </button>
           </div>
