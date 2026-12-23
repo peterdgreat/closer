@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { compareMemoryOrder, groupMemoryLane } from "./memory-lane";
+import { compareMemoryOrder, groupMemoryLane, memoryActionLabel } from "./memory-lane";
 
 describe("groupMemoryLane", () => {
   const moments = [
@@ -43,5 +43,18 @@ describe("groupMemoryLane", () => {
       "id-b",
       "id-a",
     ]);
+  });
+});
+
+describe("memoryActionLabel", () => {
+  it.each([
+    ["Comments", 0, "Comments"],
+    ["Comments", 1, "Comments, 1 comment"],
+    ["Comments", 2, "Comments, 2 comments"],
+    ["React", 0, "React"],
+    ["React", 1, "React, 1 reaction"],
+    ["React", 3, "React, 3 reactions"],
+  ] as const)("keeps %s identifiable with count %i", (action, count, expected) => {
+    expect(memoryActionLabel(action, count)).toBe(expected);
   });
 });
