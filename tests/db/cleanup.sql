@@ -46,3 +46,31 @@ end $$;
 reset role;
 select checks.require(count(*)=1,'only retired original queued') from closer_private.media_cleanup;
 rollback;
+
+begin;
+select checks.require(not has_function_privilege('anon','public.media_cleanup_health()','execute'),'anonymous cannot inspect cleanup');
+select checks.require(not has_function_privilege('authenticated','public.media_cleanup_health()','execute'),'members cannot inspect cleanup');
+select checks.require(has_function_privilege('service_role','public.media_cleanup_health()','execute'),'worker health access');
+select checks.require(not has_function_privilege('authenticated','public.ack_media_cleanup(uuid)','execute'),'private acknowledgments');
+insert into closer_private.media_cleanup(object_key, phase, due, attempts) values
+  ('probe-old','ready',now()-interval '31 minutes',0),
+  ('probe-boundary','staged',now()-interval '30 minutes',5),
+  ('probe-backoff','ready',now()+interval '1 hour',6),
+  ('probe-retired','retired',now()-interval '2 days',9);
+select checks.require(due_now=2 and overdue=1 and repeated_leases=1 and longest_due_seconds=1860,
+  'due, backoff, and retired jobs counted separately') from public.media_cleanup_health();
+do $$
+declare old_ticket uuid; new_ticket uuid;
+begin
+  select ticket into strict old_ticket from public.claim_media_cleanup() where key_name='probe-old';
+  update closer_private.media_cleanup set due=now() where object_key='probe-old';
+  select ticket into strict new_ticket from public.claim_media_cleanup() where key_name='probe-old';
+  begin
+    perform public.ack_media_cleanup(old_ticket);
+    raise exception 'stale ticket accepted';
+  exception when sqlstate 'PT409' then null;
+  end;
+  perform public.ack_media_cleanup(new_ticket);
+  perform checks.require(exists(select 1 from closer_private.media_cleanup where object_key='probe-old' and phase='retired'),'current ticket accepted');
+end $$;
+rollback;

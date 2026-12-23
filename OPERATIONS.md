@@ -33,3 +33,22 @@ Retention and export decisions must cover account closure, guardian changes, loc
 ## R2 connection check
 
 Use a development bucket and an R2 Object Read & Write token restricted to it. Keep the access key ID and secret access key in the ignored .env.dev. Run `node --env-file=.env.dev scripts/verify-r2.mjs` with Node 22.12 or later. The script writes a random synthetic text object under checks/, requires an identical signed read, rejects unsigned access and removes the test object. It does not test browser CORS or media playback. Confirm both from the approved application origin before release.
+
+## Cleanup monitoring
+
+Apply the cleanup_monitoring migration before updating the worker. Run
+`node scripts/cleanup-media.mjs --monitor-only` from an independent protected
+monitor every five minutes. Supply the project URL and service role key only
+to that process. This mode never claims a lease and needs no R2 credentials.
+Keep `npm run cleanup:media` on the separate worker schedule. Never omit
+`--monitor-only` on the monitor.
+
+Page on a nonzero exit, an alert flag, or two missing scheduled reports.
+The health snapshot precedes leasing. It reports eligible jobs, jobs more
+than 30 minutes late, active jobs with more than five lease attempts, and
+seconds since the oldest current due time. A lease moves the deadline, so
+the last value cannot measure total time since a deletion. Missing health
+data raises an alert even if the worker successfully drains a batch.
+An obsolete ticket returns a conflict. Check for overlapping workers and
+verify the current lease before investigating retries. Do not reset tickets.
+Only send aggregate counts and status to the alert destination.
