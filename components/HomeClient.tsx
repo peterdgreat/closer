@@ -2,7 +2,6 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { formatChildAge } from "@/lib/age";
 import { fetchViewUrls } from "@/lib/upload-client";
 import type { CurrentFamily } from "@/lib/family";
 import { Avatar } from "@/components/ui/Avatar";
@@ -49,7 +48,7 @@ export function HomeClient({ family }: { family: CurrentFamily }) {
         currentUserId={family.userId}
         onMomentChanged={() => router.refresh()}
         featuredAside={
-          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-3 pb-4">
+          <div className="flex min-w-0 basis-48 grow flex-wrap items-center gap-3 pb-4">
             <div className="relative shrink-0">
               {family.isParent ? (
                 <button
@@ -78,13 +77,10 @@ export function HomeClient({ family }: { family: CurrentFamily }) {
                 />
               )}
             </div>
-            <div className="min-w-0 flex-1">
+            <div className="min-w-0 basis-28 grow">
               <h1 className="[overflow-wrap:anywhere] font-serif text-3xl font-bold leading-tight text-ink-900">
                 {childState.name}
               </h1>
-              <p className="mt-1 text-base font-bold text-ink-700">
-                {formatChildAge(childState.date_of_birth)}
-              </p>
               <p className="mt-1 text-sm font-bold text-ink-500">
                 Born {formatBirthDate(childState.date_of_birth)}
               </p>

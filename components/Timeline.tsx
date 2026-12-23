@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
+import { MemoryDialog } from "@/components/ui/MemoryDialog";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { MomentCard } from "@/components/MomentCard";
@@ -12,7 +13,7 @@ import { ArrowUp, Camera, AlertCircle } from "lucide-react";
 import { compareMemoryOrder, groupMemoryLane } from "@/lib/memory-lane";
 import { cn } from "@/lib/utils";
 import { pollTimeline } from "@/lib/timeline-poll";
-import { fetchApi } from "@/lib/api-client";
+import { fetchApi, isAccessDenied } from "@/lib/api-client";
 
 const PAGE_SIZE = 8;
 
@@ -25,7 +26,7 @@ function periodKey(dateLike: string): string {
 }
 
 function monthLabel(month: number, format: "long" | "short" = "long"): string {
-  return new Intl.DateTimeFormat(undefined, { month: format }).format(new Date(Date.UTC(2020, month - 1, 1)));
+  return new Intl.DateTimeFormat(undefined, { month: format, timeZone: "UTC" }).format(new Date(Date.UTC(2020, month - 1, 1)));
 }
 
 function compactPeriodLabel(period: MemoryPeriod | null): string {
@@ -85,11 +86,13 @@ export function Timeline({
   const [showContinuationLoading, setShowContinuationLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [periods, setPeriods] = useState<MemoryPeriod[]>([]);
+  const pickerTrigger = useRef<HTMLButtonElement>(null);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [selectedPeriod, setSelectedPeriod] = useState<string | null>(null);
   const [pendingJump, setPendingJump] = useState<string | null>(null);
   const [showScrollTop, setShowScrollTop] = useState(false);
   const [unavailable, setUnavailable] = useState(false);
+  const handleAccessDenied = useCallback(() => setUnavailable(true), []);
   const [newMemoriesReady, setNewMemoriesReady] = useState(0);
   const updatesSince = useRef(new Date().toISOString());
   const initialLoadStarted = useRef(false);
@@ -159,7 +162,8 @@ export function Timeline({
 
     const { data: rows, error: momentsError } = await query;
     if (momentsError) {
-      setError(momentsError.message);
+      if (momentsError.code === "42501") setUnavailable(true);
+      setError("Could not load memories. Please try again.");
       setLoading(false);
       loadingRef.current = false;
       return;
@@ -243,7 +247,10 @@ export function Timeline({
     const keys = nextMoments.flatMap((moment) => moment.media.map((item) => item.object_key));
     void fetchViewUrls(familyId, keys, { purpose: "thumbnail" })
       .then((signed) => setUrls((current) => ({ ...current, ...signed })))
-      .catch((urlError) => setError(urlError instanceof Error ? urlError.message : "Could not load photos"));
+      .catch((urlError) => {
+        if (isAccessDenied(urlError)) setUnavailable(true);
+        else setError("Could not load photos");
+      });
   }, [cursor, familyId, childId, hasMore, childDateOfBirth, childName]);
 
   const refreshTimeline = useCallback(() => {
@@ -254,7 +261,10 @@ export function Timeline({
     const params = new URLSearchParams({ familyId, childId });
     void fetchApi<{ periods: MemoryPeriod[] }>(`/api/moments/periods?${params.toString()}`, {}, "Could not load date navigation")
       .then(({ periods: available }) => setPeriods(available))
-      .catch(() => setError("Could not refresh memory dates"));
+      .catch((error) => {
+        if (isAccessDenied(error)) setUnavailable(true);
+        else setError("Could not refresh memory dates");
+      });
   }, [childId, familyId, loadPage]);
 
   useEffect(() => {
@@ -315,7 +325,10 @@ export function Timeline({
           setSelectedPeriod(available[0].key);
         }
       })
-      .catch((periodError) => setError(periodError instanceof Error ? periodError.message : "Could not load date navigation"));
+      .catch((periodError) => {
+        if (isAccessDenied(periodError)) setUnavailable(true);
+        else setError("Could not load date navigation");
+      });
   }, [familyId, childId, searchParams]);
 
   useEffect(() => {
@@ -466,7 +479,8 @@ export function Timeline({
         )}
         <EmptyState
           title="Your family's story starts here ❤️"
-          description={`Add ${childName}'s first memory so your family can share the moment.`}
+          className="[overflow-wrap:anywhere]"
+          description={isParent ? `Add ${childName}’s first memory to the album.` : "When a parent adds a memory, it will appear here."}
           icon={<Camera className="h-8 w-8" />}
           action={isParent ? { label: "Add first memory", href: "/moments/new" } : undefined}
         />
@@ -475,7 +489,7 @@ export function Timeline({
   }
 
   return (
-    <section className="mt-4 px-5 pb-12" aria-live="polite">
+    <section className="mt-4 px-5 pb-12 [overflow-wrap:anywhere]" aria-live="polite">
       {newMemoriesReady > 0 && (
         <div className="mb-5 border-l-4 border-forest-700 bg-white px-4 py-3">
           <p role="status" aria-live="polite" className="text-sm font-bold text-ink-800">
@@ -508,6 +522,7 @@ export function Timeline({
                     <div className="relative flex shrink-0 flex-col items-end">
                       <button
                         type="button"
+                        ref={pickerTrigger}
                         onClick={() => setPickerOpen((open) => !open)}
                         className="flex min-h-tap items-center gap-1.5 rounded-full bg-cream-50/95 px-3 py-1.5 text-sm font-black text-ink-900 shadow-sm ring-1 ring-cream-200 backdrop-blur-md"
                         aria-haspopup="dialog"
@@ -518,59 +533,60 @@ export function Timeline({
                         <span aria-hidden="true">⌄</span>
                       </button>
                       {pickerOpen ? (
-                        <>
-                          <div className="fixed inset-0 z-40 bg-ink-900/20" onClick={() => setPickerOpen(false)} aria-hidden="true" />
-                          <div className="fixed left-3 right-3 top-20 z-[60] max-h-[calc(100dvh-9rem)] overflow-y-auto rounded-2xl bg-cream-50 p-4 shadow-2xl ring-1 ring-cream-200 md:inset-x-auto md:right-4 md:top-20 md:w-80 md:p-4" role="dialog" aria-label="Jump to memories">
-                            <div className="flex items-center justify-between">
-                              <div>
-                                <h2 className="mt-1 text-lg font-black text-ink-900">Jump to memories</h2>
-                              </div>
-                              <button type="button" onClick={() => setPickerOpen(false)} className="btn-ghost px-3 text-sm">Close</button>
+                        <MemoryDialog
+                          trigger={pickerTrigger}
+                          onDismiss={() => setPickerOpen(false)}
+                          label="Jump to memories"
+                          className="m-auto max-h-[85dvh] w-[min(28rem,92vw)] overflow-y-auto rounded-2xl bg-cream-50 p-4 shadow-2xl backdrop:bg-ink-900/40"
+                        >
+                          <div className="flex flex-wrap items-center justify-between">
+                            <div>
+                              <h2 className="mt-1 text-lg font-black text-ink-900">Jump to memories</h2>
                             </div>
-                            <div className="mt-5 flex gap-2 overflow-x-auto pb-1 md:grid md:grid-cols-2">
-                              {periodsByYear.map(([year, yearPeriods]) => (
-                                <div key={year} className="shrink-0 md:col-span-2">
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      const firstPeriod = yearPeriods[0];
-                                      if (firstPeriod) choosePeriod(firstPeriod);
-                                    }}
-                                    className={cn("min-h-11 min-w-11 rounded-lg px-3 py-2 text-sm font-black", activeYear === year ? "bg-forest-700 text-white" : "bg-cream-100 text-ink-700")}
-                                    aria-pressed={activeYear === year}
-                                  >
-                                    {year}
-                                  </button>
-                                  <div className="mt-2 flex gap-2 md:grid md:grid-cols-4">
-                                    {yearPeriods.map((period) => (
-                                      <button
-                                        key={period.key}
-                                        type="button"
-                                        onClick={() => choosePeriod(period)}
-                                        className={cn("min-h-tap min-w-11 rounded-lg px-2 py-2 text-sm font-bold", selectedPeriod === period.key ? "bg-forest-100 text-forest-800 ring-1 ring-forest-700" : "bg-white text-ink-700 ring-1 ring-cream-200")}
-                                        aria-pressed={selectedPeriod === period.key}
-                                        aria-label={`${monthLabel(period.month)} ${period.year}, ${period.count} photos and videos`}
-                                      >
-                                        {monthLabel(period.month, "short")}
-                                        <span className="mt-0.5 block text-sm font-semibold text-ink-700">{period.count} items</span>
-                                      </button>
-                                    ))}
-                                  </div>
-                                </div>
-                              ))}
-                            </div>
+                            <button type="button" onClick={() => setPickerOpen(false)} className="btn-ghost px-3 text-sm">Close</button>
                           </div>
-                        </>
+                          <div className="mt-5 space-y-4 pb-1">
+                            {periodsByYear.map(([year, yearPeriods]) => (
+                              <div key={year} className="shrink-0 md:col-span-2">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const firstPeriod = yearPeriods[0];
+                                    if (firstPeriod) choosePeriod(firstPeriod);
+                                  }}
+                                  className={cn("min-h-11 min-w-11 rounded-lg px-3 py-2 text-sm font-black", activeYear === year ? "bg-forest-700 text-white" : "bg-cream-100 text-ink-700")}
+                                  aria-pressed={activeYear === year}
+                                >
+                                  {year}
+                                </button>
+                                <div className="mt-2 grid grid-cols-[repeat(auto-fit,minmax(min(100%,5rem),1fr))] gap-2">
+                                  {yearPeriods.map((period) => (
+                                    <button
+                                      key={period.key}
+                                      type="button"
+                                      onClick={() => choosePeriod(period)}
+                                      className={cn("min-h-tap min-w-11 rounded-lg px-2 py-2 text-sm font-bold", selectedPeriod === period.key ? "bg-forest-100 text-forest-800 ring-1 ring-forest-700" : "bg-white text-ink-700 ring-1 ring-cream-200")}
+                                      aria-pressed={selectedPeriod === period.key}
+                                      aria-label={`${monthLabel(period.month)} ${period.year}, ${period.count} photos and videos`}
+                                    >
+                                      {monthLabel(period.month, "short")}
+                                      <span className="mt-0.5 block text-sm font-semibold text-ink-700">{period.count} items</span>
+                                    </button>
+                                  ))}
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        </MemoryDialog>
                       ) : null}
                     </div>
                   ) : null}
                 </div>
               ) : null}
-              <p className="text-sm font-bold text-forest-800">{chapter.title}</p>
-              <div className="mt-1 flex flex-wrap items-baseline gap-x-3 gap-y-1">
-                <h2 className="font-serif text-2xl font-bold text-ink-900">{chapter.ageLabel}</h2>
-                <p className="text-sm font-bold text-ink-500">{chapter.rangeLabel}</p>
-              </div>
+              <h2 className="font-serif text-2xl font-bold leading-tight text-ink-900 [overflow-wrap:anywhere]">
+                {chapter.key.startsWith("month-") ? `${childName} at ${chapter.title}` : `${childName} · ${chapter.title}`}
+              </h2>
+              <p className="mt-1 text-base font-semibold text-ink-700">{chapter.rangeLabel}</p>
             </div>
             <div className={cn(
               "grid gap-3 pl-5 sm:pl-7 lg:grid-cols-3",
@@ -586,6 +602,10 @@ export function Timeline({
                     isParent={isParent}
                     currentUserId={currentUserId}
                     canEdit={isParent || moment.creator_id === currentUserId}
+                    onAccessDenied={handleAccessDenied}
+                    onCommentsChange={(change) => setMoments((current) =>
+                      current.map((item) => item.id === moment.id ? { ...item, comments: change(item.comments) } : item)
+                    )}
                     onUpdated={handleMomentUpdated}
                     onDeleted={handleMomentDeleted}
                     onNewUrls={handleNewMediaUrls}
@@ -641,7 +661,7 @@ export function Timeline({
         <button
           type="button"
           onClick={scrollToTop}
-          className="fixed bottom-28 right-4 z-30 flex min-h-tap min-w-tap items-center justify-center rounded-full bg-forest-700 p-3 text-white shadow-premium transition hover:bg-forest-800 focus:outline-none focus:ring-2 focus:ring-forest-700 focus:ring-offset-2 md:right-[calc(50%-20rem)]"
+          className="fixed bottom-[calc(var(--nav-height,7rem)+1rem)] right-4 z-30 flex min-h-tap min-w-tap items-center justify-center rounded-full bg-forest-700 p-3 text-white shadow-premium transition hover:bg-forest-800 focus:outline-none focus:ring-2 focus:ring-forest-700 focus:ring-offset-2 md:right-[calc(50%-20rem)]"
           aria-label="Scroll to top of Memory Lane"
           title="Scroll to top"
         >

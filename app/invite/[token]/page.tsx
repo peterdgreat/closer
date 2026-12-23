@@ -44,37 +44,20 @@ export default async function InvitePage({ params }: { params: Promise<{ token: 
 
   const relationship = relationshipLabel(preview.intended_relationship);
 
+  const { data: { user } } = await supabase.auth.getUser();
+
   return (
     <main className="mx-auto flex min-h-dvh max-w-lg flex-col justify-center bg-cream-50 px-8 py-12">
       <div className="flex flex-col items-center text-center">
-        <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-forest-700 text-white shadow-premium ring-4 ring-forest-700/10">
-          <span className="text-3xl font-black">C</span>
-        </div>
-        
-        <h1 className="mt-8 text-balance text-4xl font-black leading-tight tracking-tight text-ink-900">
-          Join this family space
+        <h1 className="text-balance text-3xl font-black leading-tight text-ink-900">
+          You’re invited to a private family album
         </h1>
-        
-        <div className="mt-6 space-y-4">
-          <p className="text-balance text-xl font-bold leading-relaxed text-ink-900">
-            You’re invited as <strong>{relationship}</strong>.
-          </p>
-          <p className="text-balance text-lg leading-relaxed text-ink-700">
-            Your family can share photos, videos and memories privately on Closer.
-          </p>
-        </div>
-
-        <div className="mt-10 w-full rounded-[2rem] bg-white p-6 shadow-premium ring-1 ring-cream-200/50">
-          <InviteAccept token={token} />
-          
-          <div className="mt-6 border-t border-cream-100 pt-6">
-            <p className="text-xs font-bold uppercase tracking-widest text-ink-500">
-              Private & Secure
-            </p>
-            <p className="mt-2 text-sm text-ink-700">
-              Only invited family members can see these memories. Your data is private and never sold.
-            </p>
-          </div>
+        <p className="mt-4 text-lg text-ink-700">
+          You’re invited as <strong>{relationship}</strong>.{" "}
+          {user ? "Choose Join this family to accept." : "Sign in to review and accept your invitation."}
+        </p>
+        <div className="mt-8 w-full">
+          <InviteAccept token={token} signedIn={Boolean(user)} />
         </div>
       </div>
     </main>

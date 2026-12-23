@@ -27,13 +27,12 @@ function dayDistance(dateOfBirth: string, occurredAt: string): number {
   return Math.floor((occurredDay.getTime() - birth.getTime()) / DAY_MS);
 }
 
-function dateLabel(date: Date): string {
-  return new Intl.DateTimeFormat(undefined, {
-    month: "short",
-    day: "numeric",
-    year: "numeric",
-  }).format(date);
-}
+const dateRange = new Intl.DateTimeFormat(undefined, {
+  month: "short",
+  day: "numeric",
+  year: "numeric",
+  timeZone: "UTC",
+});
 
 function chapterFor(dateOfBirth: string, occurredAt: string): { key: string; title: string } {
   const days = dayDistance(dateOfBirth, occurredAt);
@@ -74,15 +73,16 @@ export function groupMemoryLane<T extends { occurred_at: string }>(
       key: chapter.key,
       title: chapter.title,
       ageLabel: formatChildAgeAt(dateOfBirth, moment.occurred_at),
-      rangeLabel: dateLabel(new Date(moment.occurred_at)),
+      rangeLabel: "",
       moments: [moment],
     });
   }
 
-  return [...groups.values()].sort((a, b) => {
-    const aTime = a.moments[a.moments.length - 1]?.occurred_at ?? "";
-    const bTime = b.moments[b.moments.length - 1]?.occurred_at ?? "";
-    return aTime < bTime ? 1 : -1;
+  // Map insertion order follows the newest-first sort. Dates use the same UTC days as age grouping.
+  return [...groups.values()].map((group) => {
+    const newest = new Date(group.moments[0].occurred_at);
+    const oldest = new Date(group.moments[group.moments.length - 1].occurred_at);
+    return { ...group, rangeLabel: dateRange.formatRange(oldest, newest) };
   });
 }
 

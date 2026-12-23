@@ -53,7 +53,7 @@ export function MediaViewer({ currentId, onSelect, suspended, onClose, onUnavail
   if (!current) return null;
 
   return (
-    <div className="fixed inset-0 z-[100] flex items-center justify-center bg-ink-900/95 backdrop-blur-sm">
+    <div className="fixed inset-x-0 top-[var(--viewer-top)] bottom-[var(--keyboard-bottom)] z-[100] flex items-center justify-center bg-ink-900/95 backdrop-blur-sm">
       <span className="sr-only" role="status">
         {current.kind === "video" ? "Video" : "Photo"} {currentIndex + 1} of {media.length}
       </span>
@@ -71,7 +71,7 @@ export function MediaViewer({ currentId, onSelect, suspended, onClose, onUnavail
           <button
             onClick={() => onSelect(media[currentIndex - 1].id)}
             disabled={currentIndex === 0}
-            className="absolute left-2 top-[calc(26dvh-22px)] -translate-y-1/2 md:left-6 md:top-1/2 z-[110] rounded-full bg-ink-900/90 p-[12px] text-white transition-colors hover:bg-black disabled:invisible"
+            className="absolute left-2 top-[calc((100%-var(--comments-height))/2-22px)] -translate-y-1/2 md:left-6 md:top-1/2 z-[110] rounded-full bg-ink-900/90 p-[12px] text-white transition-colors hover:bg-black disabled:invisible"
             aria-label="Previous"
           >
             <ChevronLeft className="h-[28px] w-[28px]" />
@@ -79,7 +79,7 @@ export function MediaViewer({ currentId, onSelect, suspended, onClose, onUnavail
           <button
             onClick={() => onSelect(media[currentIndex + 1].id)}
             disabled={currentIndex === media.length - 1}
-            className="absolute right-2 top-[calc(26dvh-22px)] -translate-y-1/2 md:right-6 md:top-1/2 z-[110] md:mr-[var(--panel-width)] rounded-full bg-ink-900/90 p-[12px] text-white transition-colors hover:bg-black disabled:invisible"
+            className="absolute right-2 top-[calc((100%-var(--comments-height))/2-22px)] -translate-y-1/2 md:right-6 md:top-1/2 z-[110] md:mr-[var(--panel-width)] rounded-full bg-ink-900/90 p-[12px] text-white transition-colors hover:bg-black disabled:invisible"
             aria-label="Next"
           >
             <ChevronRight className="h-[28px] w-[28px]" />
@@ -87,7 +87,7 @@ export function MediaViewer({ currentId, onSelect, suspended, onClose, onUnavail
         </>
       )}
 
-      <div className="h-full w-full p-4 pb-[calc(48dvh+44px)] md:p-12 md:pr-[calc(var(--panel-width)+1rem)]">
+      <div className="h-full w-full p-4 pb-[calc(var(--comments-height)+44px)] md:p-12 md:pr-[calc(var(--panel-width)+1rem)]">
         <div className="flex h-full w-full items-center justify-center">
           {current.kind === "video" ? (
             <video
@@ -118,7 +118,7 @@ export function MediaViewer({ currentId, onSelect, suspended, onClose, onUnavail
       </div>
 
       {media.length > 1 && (
-        <div className="absolute bottom-[48dvh] left-0 right-0 flex [justify-content:safe_center] overflow-x-auto bg-ink-900 md:bottom-2 md:right-[var(--panel-width)]">
+        <div className="absolute bottom-[var(--comments-height)] left-0 right-0 flex [justify-content:safe_center] overflow-x-auto bg-ink-900 md:bottom-2 md:right-[var(--panel-width)]">
           {media.map((item, i) => (
             <button
               key={item.id}

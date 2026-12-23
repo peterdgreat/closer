@@ -1,36 +1,29 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useRef, useState } from "react";
 import { selectFamily } from "@/app/select-family";
 import { createClient } from "@/lib/supabase/client";
-import { Toast, useToast } from "@/components/ui/Toast";
 import { LogIn, UserPlus } from "lucide-react";
 
-export function InviteAccept({ token }: { token: string }) {
-  const { toast, showToast, hideToast } = useToast();
+export function InviteAccept({ token, signedIn }: { token: string; signedIn: boolean }) {
+  const busy = useRef(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [signedIn, setSignedIn] = useState<boolean | null>(null);
-
-  useEffect(() => {
-    const supabase = createClient();
-    void supabase.auth.getUser().then(({ data }) => setSignedIn(Boolean(data.user)));
-  }, []);
 
   async function join() {
+    if (busy.current) return;
+    busy.current = true;
     setPending(true);
     setError(null);
     try {
       const supabase = createClient();
       const { data: joined, error: acceptError } = await supabase.rpc("accept_invite", { p_token: token });
-      if (acceptError) throw acceptError;
-      const selected = joined && await selectFamily(joined).catch(() => false);
+      if (!joined || acceptError) throw acceptError;
+      const selected = await selectFamily(joined).catch(() => false);
       window.location.replace(selected ? "/home" : "/family");
-    } catch (acceptError) {
-      const message = acceptError instanceof Error ? acceptError.message : "Could not join family";
-      setError(message);
-      showToast(message, "error");
-    } finally {
+    } catch {
+      setError("Couldn’t join. Try again or ask the parent for a new invitation.");
+      busy.current = false;
       setPending(false);
     }
   }
@@ -38,9 +31,8 @@ export function InviteAccept({ token }: { token: string }) {
   if (signedIn === false) {
     return (
       <div className="space-y-4">
-        <p className="text-base font-bold text-ink-700">First, sign in so we know it&apos;s you.</p>
-        <a 
-          className="btn-primary w-full gap-2 shadow-premium hover:shadow-premium-hover" 
+        <a
+          className="btn-primary w-full gap-2"
           href={`/login?next=${encodeURIComponent(`/invite/${token}`)}`}
         >
           <LogIn className="h-5 w-5" />
@@ -52,11 +44,11 @@ export function InviteAccept({ token }: { token: string }) {
 
   return (
     <div className="space-y-4">
-      <button 
-        type="button" 
-        className="btn-primary w-full gap-2 shadow-premium hover:shadow-premium-hover" 
-        onClick={join} 
-        disabled={pending || signedIn === null}
+      <button
+        type="button"
+        className="btn-primary w-full gap-2 shadow-premium hover:shadow-premium-hover"
+        onClick={join}
+        disabled={pending}
       >
         {pending ? (
           "Joining..."
@@ -68,18 +60,10 @@ export function InviteAccept({ token }: { token: string }) {
         )}
       </button>
       {error ? (
-        <p className="text-sm font-bold text-clay-600" role="alert">
+        <p className="text-sm font-bold text-red-900" role="alert">
           {error}
         </p>
       ) : null}
-
-      {toast && (
-        <Toast 
-          message={toast.message} 
-          type={toast.type} 
-          onClose={hideToast} 
-        />
-      )}
     </div>
   );
 }

@@ -1,53 +1,84 @@
 "use client";
 
-import { FormEvent, useState } from "react";
+import { FormEvent, useEffect, useRef, useState } from "react";
+import { callbackUrl } from "@/lib/auth-destination";
 import { createClient } from "@/lib/supabase/client";
 
 export default function LoginPage() {
   const [email, setEmail] = useState("");
   const [status, setStatus] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [pending, setPending] = useState(false);
+  const [pending, setPending] = useState<"email" | "google" | null>(null);
+  const [emailFailed, setEmailFailed] = useState(false);
+  const busy = useRef(false);
+
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).get("error") === "auth") {
+      setError("Sign-in didn’t finish. Try Google or request a new email link.");
+    }
+    function resume(event: PageTransitionEvent) {
+      if (event.persisted) {
+        busy.current = false;
+        setPending(null);
+      }
+    }
+    window.addEventListener("pageshow", resume);
+    return () => window.removeEventListener("pageshow", resume);
+  }, []);
+
+  useEffect(() => {
+    if (!status) return;
+    const timer = window.setTimeout(() => setStatus(null), 60_000);
+    return () => window.clearTimeout(timer);
+  }, [status]);
+
+  function begin(method: "email" | "google") {
+    if (busy.current) return false;
+    busy.current = true;
+    setPending(method);
+    setEmailFailed(false);
+    setError(null);
+    setStatus(null);
+    return true;
+  }
 
   async function sendMagicLink(event: FormEvent) {
     event.preventDefault();
-    setPending(true);
-    setError(null);
-    setStatus(null);
+    if (status || !begin("email")) return;
     try {
       const supabase = createClient();
-      const next = new URLSearchParams(window.location.search).get("next") ?? "/home";
       const { error: authError } = await supabase.auth.signInWithOtp({
         email,
         options: {
-          emailRedirectTo: `${window.location.origin}/auth/callback?next=${encodeURIComponent(next)}`,
+          emailRedirectTo: callbackUrl(),
         },
       });
       if (authError) throw authError;
-      setStatus("Check your email for a sign-in link. You can close this page.");
-    } catch (authError) {
-      setError(authError instanceof Error ? authError.message : "Could not send sign-in link");
+      setStatus("Check your email and open the link in this browser. You can request another link in a minute.");
+    } catch {
+      setEmailFailed(true);
+      setError("We couldn’t send the link. Check your email address and try again.");
     } finally {
-      setPending(false);
+      busy.current = false;
+      setPending(null);
     }
   }
 
   async function signInWithGoogle() {
-    setPending(true);
-    setError(null);
+    if (!begin("google")) return;
     try {
       const supabase = createClient();
-      const next = new URLSearchParams(window.location.search).get("next") ?? "/home";
       const { error: authError } = await supabase.auth.signInWithOAuth({
         provider: "google",
         options: {
-          redirectTo: `${window.location.origin}/auth/callback?next=${encodeURIComponent(next)}`,
+          redirectTo: callbackUrl(),
         },
       });
       if (authError) throw authError;
-    } catch (authError) {
-      setPending(false);
-      setError(authError instanceof Error ? authError.message : "Could not start Google sign-in");
+    } catch {
+      busy.current = false;
+      setPending(null);
+      setError("Google sign-in couldn’t start. Try again or use email.");
     }
   }
 
@@ -58,8 +89,8 @@ export default function LoginPage() {
         Use Google or a sign-in link sent to your email. No password needed.
       </p>
 
-      <button type="button" className="btn-primary mt-8 w-full" onClick={signInWithGoogle} disabled={pending}>
-        Continue with Google
+      <button type="button" className="btn-primary mt-8 w-full" onClick={signInWithGoogle} disabled={pending !== null}>
+        {pending === "google" ? "Opening Google…" : "Continue with Google"}
       </button>
 
       <div className="my-8 flex items-center gap-3 text-ink-700" role="separator">
@@ -79,14 +110,22 @@ export default function LoginPage() {
             type="email"
             autoComplete="email"
             required
+            readOnly={pending !== null}
+            aria-invalid={emailFailed}
+            aria-describedby={emailFailed ? "login-error" : undefined}
             value={email}
-            onChange={(event) => setEmail(event.target.value)}
+            onChange={(event) => {
+              setEmail(event.target.value);
+              setEmailFailed(false);
+              setError(null);
+              setStatus(null);
+            }}
             className="field"
             placeholder="you@example.com"
           />
         </div>
-        <button type="submit" className="btn-secondary w-full" disabled={pending}>
-          {pending ? "Sending…" : "Email me a sign-in link"}
+        <button type="submit" className="btn-secondary w-full" disabled={pending !== null || !!status}>
+          {pending === "email" ? "Sending…" : "Email me a sign-in link"}
         </button>
       </form>
 
@@ -96,7 +135,7 @@ export default function LoginPage() {
         </p>
       ) : null}
       {error ? (
-        <p className="mt-6 rounded-2xl bg-red-50 p-4 text-lg text-clay-600" role="alert">
+        <p className="mt-6 rounded-2xl bg-red-50 p-4 text-lg text-red-900" id="login-error" role="alert">
           {error}
         </p>
       ) : null}
