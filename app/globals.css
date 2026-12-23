@@ -109,6 +109,9 @@ body {
 }
 
 .memory-dialog {
+  --keyboard-bottom: 0px;
+  --viewer-top: 0px;
+  --comments-height: 48dvh;
   --panel-width: min(22rem, 45vw);
 }
 

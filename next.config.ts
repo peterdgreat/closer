@@ -12,7 +12,7 @@ if (process.env.NODE_ENV === "production") {
 const nextConfig: NextConfig = {
   poweredByHeader: false,
   async headers() {
-    return ["/invite/:path*", "/login"].map((source) => ({
+    return ["/invite/:path*", "/login", "/auth/callback"].map((source) => ({
       source,
       headers: [
         { key: "Referrer-Policy", value: "no-referrer" },

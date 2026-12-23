@@ -2,13 +2,16 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { ApiError } from "@/lib/api-client";
 import { MomentCard } from "./MomentCard";
 import type { TimelineMoment } from "./Timeline";
 import { fetchViewUrls } from "@/lib/upload-client";
 
-const { insertComment, saveComment } = vi.hoisted(() => ({ insertComment: vi.fn(), saveComment: vi.fn() }));
+const { insertComment, saveComment, lookup } = vi.hoisted(() => ({
+  insertComment: vi.fn(), saveComment: vi.fn(), lookup: vi.fn(),
+}));
 vi.mock("@/lib/supabase/client", () => ({
-  createClient: () => ({ from: () => ({ insert: insertComment }) }),
+  createClient: () => ({ from: () => ({ insert: insertComment, select: lookup }) }),
 }));
 vi.mock("@/lib/upload-client", () => ({ fetchViewUrls: vi.fn() }));
 
@@ -217,7 +220,45 @@ it("disables a pending send and retains the draft after failure", async () => {
   expect(input.value).toBe("Hello");
   saveComment.mockResolvedValueOnce({ data: { id: "comment", user_id: "viewer", body: "Hello" } });
   await user.click(screen.getByRole("button", { name: "Send" }));
+  expect(insertComment.mock.calls[1][0].id).toBe(insertComment.mock.calls[0][0].id);
   expect(input.value).toBe("");
   expect(screen.queryByRole("alert")).toBeNull();
   expect(screen.getByText("Hello")).toBeDefined();
+});
+
+it.each([401, 403])("closes the viewer on a confirmed %i during playback retry", async (status) => {
+  const user = userEvent.setup();
+  render(tile(1));
+  const trigger = screen.getByRole("button");
+  await user.click(trigger);
+  fireEvent.error(await screen.findByRole("img"));
+  vi.mocked(fetchViewUrls).mockRejectedValueOnce(new ApiError("Denied", status));
+  await user.click(await screen.findByText("Try again"));
+  expect(fetchViewUrls).toHaveBeenCalledTimes(2);
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(document.activeElement).toBe(trigger);
+});
+
+it("reconciles a committed comment when the first response was lost", async () => {
+  const user = userEvent.setup();
+  insertComment.mockReturnValue({ select: () => ({ single: saveComment }) });
+  saveComment.mockRejectedValueOnce(new Error("offline")).mockResolvedValueOnce({ error: { code: "23505" } });
+  render(tile(0));
+  await user.click(screen.getByRole("button"));
+  await user.click(await screen.findByText("Comments"));
+  const field = screen.getByRole("textbox");
+  expect(document.activeElement).toBe(field);
+  await user.type(field, "First steps");
+  await user.click(screen.getByText("Send"));
+  await screen.findByRole("alert");
+  const row = insertComment.mock.calls[0][0];
+  const eq = vi.fn().mockReturnThis();
+  lookup.mockReturnValue({ eq, single: async () => ({ data: row }) });
+  await user.click(screen.getByText("Send"));
+  expect(insertComment.mock.calls[1][0]).toEqual(row);
+  expect(eq.mock.calls).toEqual([
+    ["id", row.id], ["moment_id", "memory"], ["family_id", "family"], ["user_id", "viewer"],
+  ]);
+  expect(screen.getAllByText("First steps")).toHaveLength(1);
+  expect(screen.queryByRole("alert")).toBeNull();
 });

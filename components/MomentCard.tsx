@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
+import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { REACTION_EMOJIS, type ReactionEmoji } from "@/lib/database.types";
 import type { TimelineMoment } from "@/components/Timeline";
@@ -13,6 +13,7 @@ import { EditMomentModal } from "@/components/EditMomentModal";
 import { MemoryDialog } from "@/components/ui/MemoryDialog";
 import { MediaViewer } from "@/components/ui/MediaViewer";
 import { Toast, useToast } from "@/components/ui/Toast";
+import { isAccessDenied } from "@/lib/api-client";
 import { fetchViewUrls } from "@/lib/upload-client";
 import { MessageCircle, Heart, Trash2, Edit3, X, Play } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -41,6 +42,8 @@ export function MomentCard({
   onUpdated,
   onDeleted,
   onNewUrls,
+  onAccessDenied,
+  onCommentsChange,
   className,
   tileMedia,
   memoryNumber,
@@ -53,6 +56,8 @@ export function MomentCard({
   canEdit: boolean;
   onUpdated: (updated: TimelineMoment, allUrls: Record<string, string>) => void;
   onDeleted: (momentId: string) => void;
+  onAccessDenied?: () => void;
+  onCommentsChange?: (change: (comments: TimelineMoment["comments"]) => TimelineMoment["comments"]) => void;
   onNewUrls?: (urls: Record<string, string>) => void;
   className?: string;
   tileMedia: TimelineMoment["media"][number];
@@ -60,7 +65,20 @@ export function MomentCard({
 }) {
   const { toast, showToast, hideToast } = useToast();
   const [reactions, setReactions] = useState(moment.reactions);
-  const [comments, setComments] = useState(moment.comments);
+  const [localComments, setLocalComments] = useState(moment.comments);
+  const comments = onCommentsChange ? moment.comments : localComments;
+  const updateComments = onCommentsChange ?? setLocalComments;
+  const pendingComment = useRef<{ id: string; body: string } | null>(null);
+  const submitting = useRef(false);
+  const threadRef = useRef<HTMLDivElement>(null);
+  const composer = useRef<HTMLInputElement>(null);
+  const denyAccess = useCallback(() => {
+    setSelectedId(null);
+    setDisplayUrls({});
+    setDeleteOpen(false);
+    setEditOpen(false);
+    onAccessDenied?.();
+  }, [onAccessDenied]);
   const [sending, setSending] = useState(false);
   const [commentError, setCommentError] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
@@ -80,9 +98,17 @@ export function MomentCard({
   const missing = viewing && !moment.media.some((item) => item.id === selectedId);
   function closeViewer() {
     setSelectedId(null);
+    setCommentsOpen(false);
     setDisplayUrls({});
   }
   const [commentsOpen, setCommentsOpen] = useState(false);
+  useEffect(() => {
+    if (viewing && commentsOpen) {
+      composer.current?.focus({ preventScroll: true });
+      const thread = threadRef.current;
+      if (thread) thread.scrollTop = thread.scrollHeight;
+    }
+  }, [viewing, commentsOpen]);
   const [reactionsOpen, setReactionsOpen] = useState(false);
   const [inPrefetchZone, setInPrefetchZone] = useState(false);
   const cardRef = useRef<HTMLElement | null>(null);
@@ -110,8 +136,8 @@ export function MomentCard({
     retryAt.current.set(key, Date.now() + 60_000);
     void fetchViewUrls(moment.family_id, [key], { purpose: "thumbnail" })
       .then(onNewUrls)
-      .catch(() => {
-        /* Opening the viewer requests fresh authorization. */
+      .catch((error) => {
+        if (isAccessDenied(error)) denyAccess();
       });
   }
 
@@ -178,13 +204,15 @@ export function MomentCard({
         if (keys.some((key) => !result[key])) setDisplayError(true);
         else setDisplayUrls(result);
       })
-      .catch(() => {
-        if (active) setDisplayError(true);
+      .catch((error) => {
+        if (!active) return;
+        if (isAccessDenied(error)) denyAccess();
+        else setDisplayError(true);
       });
     return () => {
       active = false;
     };
-  }, [moment.family_id, moment.media, viewing, missing, displayAttempt]);
+  }, [moment.family_id, moment.media, viewing, missing, displayAttempt, denyAccess]);
 
   const viewerMedia = useMemo(
     () =>
@@ -210,6 +238,7 @@ export function MomentCard({
         .select("moment_id")
         .single();
       if (deleteError) {
+        if (deleteError.code === "42501") return denyAccess();
         showToast(interactionError("remove reaction", deleteError.code), "error");
         return;
       }
@@ -227,6 +256,7 @@ export function MomentCard({
       { onConflict: "moment_id,user_id" },
     );
     if (upsertError) {
+      if (upsertError.code === "42501") return denyAccess();
       showToast(interactionError("save reaction", upsertError.code), "error");
       return;
     }
@@ -239,29 +269,40 @@ export function MomentCard({
   async function addComment(event: FormEvent) {
     event.preventDefault();
     const body = draft.trim();
-    if (!body || sending) return;
+    if (!body || submitting.current) return;
+    submitting.current = true;
     setSending(true);
     setCommentError(null);
     try {
-      const { data, error } = await createClient()
-        .from("comments")
-        .insert({
-          moment_id: moment.id,
-          family_id: moment.family_id,
-          user_id: currentUserId,
-          body,
-        })
-        .select("id, user_id, body, created_at")
-        .single();
-      if (error || !data) {
+      // A retry after a lost response must reuse the database primary key.
+      if (pendingComment.current?.body !== body) pendingComment.current = { id: crypto.randomUUID(), body };
+      const row = {
+        ...pendingComment.current,
+        moment_id: moment.id,
+        family_id: moment.family_id,
+        user_id: currentUserId,
+      };
+      const db = createClient();
+      const fields = "id, user_id, body, created_at";
+      const inserted = await db.from("comments").insert(row).select(fields).single();
+      const { data, error } = inserted.error?.code === "23505"
+        ? await db.from("comments").select(fields).eq("id", row.id).eq("moment_id", moment.id)
+            .eq("family_id", moment.family_id).eq("user_id", currentUserId).single()
+        : inserted;
+      if (error?.code === "42501") return denyAccess();
+      if (error || !data || data.body !== body) {
         setCommentError(interactionError("add comment", error?.code));
         return;
       }
-      setComments((current) => [...current, { ...data, author_name: "You" }]);
+      pendingComment.current = null;
+      updateComments((current) => current.some((item) => item.id === data.id)
+        ? current
+        : [...current, { ...data, author_name: "You" }]);
       setDraft("");
     } catch {
       setCommentError(interactionError("add comment"));
     } finally {
+      submitting.current = false;
       setSending(false);
     }
   }
@@ -270,10 +311,11 @@ export function MomentCard({
     const supabase = createClient();
     const { error: deleteError } = await supabase.from("comments").delete().eq("id", id).select("id").single();
     if (deleteError) {
+      if (deleteError.code === "42501") return denyAccess();
       showToast(interactionError("remove comment", deleteError.code), "error");
       return;
     }
-    setComments((current) => current.filter((comment) => comment.id !== id));
+    updateComments((current) => current.filter((comment) => comment.id !== id));
     showToast("Comment removed");
   }
 
@@ -295,7 +337,7 @@ export function MomentCard({
     <>
       <article
         ref={cardRef}
-        className={cn("group relative min-w-0", featured && "col-span-2 sm:col-span-3", className)}
+        className={cn("group relative min-w-0", featured && "col-span-full", className)}
       >
         <button
           type="button"
@@ -354,18 +396,8 @@ export function MomentCard({
 
             {tileMedia.kind === "video" && (
               <div className="absolute inset-0 flex items-center justify-center">
-                <div className="flex h-12 w-12 items-center justify-center rounded-full bg-black/75 text-white backdrop-blur-md">
+                <div className="flex h-12 w-12 items-center justify-center rounded-full bg-black/80 text-white ring-2 ring-white backdrop-blur-md">
                   <Play className="ml-1 h-5 w-5 fill-current" aria-hidden="true" />
-                </div>
-              </div>
-            )}
-
-            {featured && (
-              <div className="absolute inset-x-3 top-3 flex">
-                <div className="max-w-full rounded-lg bg-black/80 px-3 py-1">
-                  <p className="line-clamp-2 text-left text-base font-bold leading-tight text-white [overflow-wrap:anywhere]">
-                    {moment.caption || moment.child_name}
-                  </p>
                 </div>
               </div>
             )}
@@ -391,6 +423,11 @@ export function MomentCard({
             )}
           </div>
         </button>
+        {featured && moment.caption && (
+          <p className="mt-2 line-clamp-2 text-base font-bold text-ink-900 [overflow-wrap:anywhere]">
+            {moment.caption}
+          </p>
+        )}
       </article>
 
       {viewing && (
@@ -405,7 +442,7 @@ export function MomentCard({
           <div inert={editOpen || deleteOpen} className="relative z-0">
             {(missing || displayError || !viewerMedia.length) && (
               <div
-                className="fixed inset-x-0 top-0 bottom-[48dvh] overflow-auto md:bottom-0 md:right-[var(--panel-width)] z-[100] bg-ink-900 p-6 pt-12 text-center text-white"
+                className="fixed inset-x-0 top-0 bottom-[calc(var(--comments-height)+var(--keyboard-bottom))] overflow-auto md:bottom-[var(--keyboard-bottom)] md:right-[var(--panel-width)] z-[100] bg-ink-900 p-6 pt-12 text-center text-white"
                 role="status"
               >
                 {missing ? (
@@ -442,149 +479,156 @@ export function MomentCard({
               />
             )}
             {!missing && !displayError && viewerMedia.length > 0 && (
-              <div className="fixed inset-x-0 bottom-0 z-[120] [overflow-wrap:anywhere] max-h-[48dvh] overflow-y-auto border-t border-white/10 bg-ink-900/95 p-5 text-white shadow-2xl backdrop-blur-xl md:inset-x-auto md:right-0 md:top-0 md:w-[var(--panel-width)] md:max-h-none md:border-l md:border-t-0 md:p-7">
-                <div className="flex flex-wrap items-start justify-between gap-2">
-                  <div>
-                    <p className="text-lg font-black">{moment.child_name}</p>
-                    <p className="mt-1 text-sm font-bold text-white/80">
-                      {ageLabel} · {formatWhen(moment.occurred_at)}
-                    </p>
+              <div className="fixed inset-x-0 bottom-[var(--keyboard-bottom)] z-[120] [overflow-wrap:anywhere] flex max-h-[var(--comments-height)] flex-col border-t border-white/10 bg-ink-900/95 text-white shadow-2xl backdrop-blur-xl md:inset-x-auto md:right-0 md:top-[var(--viewer-top)] md:w-[var(--panel-width)] md:max-h-none md:border-l md:border-t-0">
+                <div ref={threadRef} className="min-h-0 grow overflow-y-auto overscroll-contain p-5 md:p-7">
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <div>
+                      <p className="text-lg font-black">{moment.child_name}</p>
+                      <p className="mt-1 text-sm font-bold text-white/80">
+                        {ageLabel} · {formatWhen(moment.occurred_at)}
+                      </p>
+                    </div>
+                    <div className="flex shrink-0 gap-1">
+                      {canEdit && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={(event) => {
+                              panelTrigger.current = event.currentTarget;
+                              setEditOpen(true);
+                            }}
+                            className="grid shrink-0 place-items-center rounded-lg p-2 text-white/90 hover:bg-white/10 hover:text-white"
+                            aria-label="Edit memory"
+                          >
+                            <Edit3 className="h-4 w-4" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={(event) => {
+                              panelTrigger.current = event.currentTarget;
+                              setDeleteOpen(true);
+                            }}
+                            className="grid shrink-0 place-items-center rounded-lg p-2 text-white/90 hover:bg-white/10 hover:text-white"
+                            aria-label="Delete memory"
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </button>
+                        </>
+                      )}
+                      <button
+                        type="button"
+                        onClick={closeViewer}
+                        className="grid shrink-0 place-items-center rounded-lg p-2 text-white/90 hover:bg-white/10 hover:text-white"
+                        aria-label="Close memory"
+                      >
+                        <X className="h-5 w-5" />
+                      </button>
+                    </div>
                   </div>
-                  <div className="flex shrink-0 gap-1">
-                    {canEdit && (
-                      <>
-                        <button
-                          type="button"
-                          onClick={(event) => {
-                            panelTrigger.current = event.currentTarget;
-                            setEditOpen(true);
-                          }}
-                          className="grid shrink-0 place-items-center rounded-lg p-2 text-white/90 hover:bg-white/10 hover:text-white"
-                          aria-label="Edit memory"
-                        >
-                          <Edit3 className="h-4 w-4" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={(event) => {
-                            panelTrigger.current = event.currentTarget;
-                            setDeleteOpen(true);
-                          }}
-                          className="grid shrink-0 place-items-center rounded-lg p-2 text-white/90 hover:bg-white/10 hover:text-white"
-                          aria-label="Delete memory"
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </button>
-                      </>
-                    )}
+                  {moment.caption && <p className="mt-5 text-base leading-relaxed text-white/90">{moment.caption}</p>}
+                  <p className="mt-4 text-sm font-bold text-white/80">
+                    Added by {moment.creator_name}
+                    {edited ? " · Edited" : ""}
+                  </p>
+                  <div className="mt-6 flex flex-wrap items-center gap-2 border-t border-white/10 pt-5">
                     <button
                       type="button"
-                      onClick={closeViewer}
-                      className="grid shrink-0 place-items-center rounded-lg p-2 text-white/90 hover:bg-white/10 hover:text-white"
-                      aria-label="Close memory"
+                      aria-label={memoryActionLabel("React", reactions.length)}
+                      aria-expanded={reactionsOpen}
+                      onClick={() => setReactionsOpen((open) => !open)}
+                      className="flex flex-wrap items-center gap-2 rounded-full bg-white/10 px-3 py-2 text-sm font-bold hover:bg-white/15"
                     >
-                      <X className="h-5 w-5" />
+                      {reactionSummary.length > 0 ? (
+                        reactionSummary.map(([emoji, count]) => (
+                          <span key={emoji}>
+                            {emoji} {count}
+                          </span>
+                        ))
+                      ) : (
+                        <>
+                          <Heart className="h-4 w-4" /> React
+                        </>
+                      )}
+                    </button>
+                    <button
+                      type="button"
+                      aria-label={memoryActionLabel("Comments", comments.length)}
+                      aria-expanded={commentsOpen}
+                      onClick={() => setCommentsOpen((open) => !open)}
+                      className="flex flex-wrap items-center gap-2 rounded-full bg-white/10 px-3 py-2 text-sm font-bold hover:bg-white/15"
+                    >
+                      <MessageCircle className="h-4 w-4" /> {comments.length || "Comments"}
                     </button>
                   </div>
-                </div>
-                {moment.caption && <p className="mt-5 text-base leading-relaxed text-white/90">{moment.caption}</p>}
-                <p className="mt-4 text-sm font-bold text-white/80">
-                  Added by {moment.creator_name}
-                  {edited ? " · Edited" : ""}
-                </p>
-                <div className="mt-6 flex flex-wrap items-center gap-2 border-t border-white/10 pt-5">
-                  <button
-                    type="button"
-                    aria-label={memoryActionLabel("React", reactions.length)}
-                    aria-expanded={reactionsOpen}
-                    onClick={() => setReactionsOpen((open) => !open)}
-                    className="flex flex-wrap items-center gap-2 rounded-full bg-white/10 px-3 py-2 text-sm font-bold hover:bg-white/15"
-                  >
-                    {reactionSummary.length > 0 ? (
-                      reactionSummary.map(([emoji, count]) => (
-                        <span key={emoji}>
-                          {emoji} {count}
-                        </span>
-                      ))
-                    ) : (
-                      <>
-                        <Heart className="h-4 w-4" /> React
-                      </>
-                    )}
-                  </button>
-                  <button
-                    type="button"
-                    aria-label={memoryActionLabel("Comments", comments.length)}
-                    aria-expanded={commentsOpen}
-                    onClick={() => setCommentsOpen((open) => !open)}
-                    className="flex flex-wrap items-center gap-2 rounded-full bg-white/10 px-3 py-2 text-sm font-bold hover:bg-white/15"
-                  >
-                    <MessageCircle className="h-4 w-4" /> {comments.length || "Comments"}
-                  </button>
-                </div>
-                {reactionsOpen && (
-                  <div className="mt-3 flex flex-wrap gap-2">
-                    {REACTION_EMOJIS.map((emoji) => (
-                      <button
-                        key={emoji}
-                        type="button"
-                        onClick={() => void setReaction(emoji)}
-                        className={cn(
-                          "rounded-full px-3 py-2 text-lg",
-                          mine === emoji ? "bg-forest-600" : "bg-white/10 hover:bg-white/15",
-                        )}
-                        aria-pressed={mine === emoji}
-                        aria-label={`React ${emoji}`}
-                      >
-                        {emoji}
-                      </button>
-                    ))}
-                  </div>
-                )}
-                {commentsOpen && (
-                  <div className="mt-5 border-t border-white/10 pt-5">
-                    <div className="space-y-3">
-                      {comments.length === 0 ? (
-                        <p className="text-sm text-white/80">No comments yet.</p>
-                      ) : (
-                        comments.map((comment) => (
-                          <div key={comment.id} className="flex items-start justify-between gap-3 text-sm">
-                            <div>
-                              <span className="font-black">{comment.author_name}</span>
-                              <span className="mt-1 block text-white/80">{comment.body}</span>
-                            </div>
-                            {(comment.user_id === currentUserId || isParent) && (
-                              <button
-                                type="button"
-                                onClick={() => void removeComment(comment.id)}
-                                className="grid shrink-0 place-items-center rounded-lg text-white/90 hover:bg-white/10 hover:text-white"
-                                aria-label="Delete comment"
-                              >
-                                <Trash2 className="h-3.5 w-3.5" />
-                              </button>
-                            )}
-                          </div>
-                        ))
-                      )}
+                  {reactionsOpen && (
+                    <div className="mt-3 flex flex-wrap gap-2">
+                      {REACTION_EMOJIS.map((emoji) => (
+                        <button
+                          key={emoji}
+                          type="button"
+                          onClick={() => void setReaction(emoji)}
+                          className={cn(
+                            "rounded-full px-3 py-2 text-lg",
+                            mine === emoji ? "bg-forest-600" : "bg-white/10 hover:bg-white/15",
+                          )}
+                          aria-pressed={mine === emoji}
+                          aria-label={`React ${emoji}`}
+                        >
+                          {emoji}
+                        </button>
+                      ))}
                     </div>
-                    <form onSubmit={(event) => void addComment(event)} className="mt-4 flex flex-wrap gap-2">
+                  )}
+                  {commentsOpen && (
+                    <div className="mt-5 border-t border-white/10 pt-5">
+                      <div className="space-y-3">
+                        {comments.length === 0 ? (
+                          <p className="text-sm text-white/80">No comments yet.</p>
+                        ) : (
+                          comments.map((comment) => (
+                            <div key={comment.id} className="flex items-start justify-between gap-3 text-sm">
+                              <div>
+                                <span className="font-black">{comment.author_name}</span>
+                                <span className="mt-1 block text-white/80">{comment.body}</span>
+                              </div>
+                              {(comment.user_id === currentUserId || isParent) && (
+                                <button
+                                  type="button"
+                                  onClick={() => void removeComment(comment.id)}
+                                  className="grid shrink-0 place-items-center rounded-lg text-white/90 hover:bg-white/10 hover:text-white"
+                                  aria-label="Delete comment"
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" />
+                                </button>
+                              )}
+                            </div>
+                          ))
+                        )}
+                      </div>
+                    </div>
+                  )}
+                </div>
+                {commentsOpen && (
+                  <div className="shrink-0 bg-ink-900 px-3 pb-[env(safe-area-inset-bottom)]">
+                    <form onSubmit={(event) => void addComment(event)} className="flex gap-2 py-2">
                       <label htmlFor={`comment-${moment.id}`} className="sr-only">
                         Add a comment
                       </label>
                       <input
+                        ref={composer}
                         id={`comment-${moment.id}`}
                         value={draft}
                         readOnly={sending}
                         onChange={(event) => setDraft(event.target.value)}
-                        placeholder="Write a comment..."
+                        placeholder="Write a comment…"
                         maxLength={2000}
-                        className="min-w-0 basis-[8rem] grow rounded-xl bg-white/10 px-3 py-2 text-base text-white placeholder:text-white/80 focus:ring-2 focus:ring-white"
+                        className="min-w-0 flex-1 rounded-xl bg-white/10 px-3 py-2 text-base text-white placeholder:text-white/80 focus:ring-2 focus:ring-white"
                       />
                       <button
                         type="submit"
                         aria-busy={sending}
                         disabled={sending || !draft.trim()}
-                        className="min-w-24 rounded-xl bg-forest-600 px-3 py-2 text-sm font-black hover:bg-forest-800 disabled:bg-white/20 disabled:text-white"
+                        className="min-w-11 max-w-[45%] rounded-xl bg-forest-700 px-3 py-2 text-sm font-black hover:bg-forest-800 disabled:bg-white/20 disabled:text-white"
                       >
                         {sending ? "Sending…" : "Send"}
                       </button>

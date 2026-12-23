@@ -58,3 +58,23 @@ describe("memoryActionLabel", () => {
     expect(memoryActionLabel(action, count)).toBe(expected);
   });
 });
+
+it("spans the oldest and newest capture dates in a chapter", () => {
+  const [chapter] = groupMemoryLane([
+    { occurred_at: "2026-06-12T00:01:00Z" },
+    { occurred_at: "2026-06-18T23:59:00Z" },
+  ], "2025-12-01");
+  expect(chapter.title).toBe("6 months");
+  expect(chapter.rangeLabel).toContain("12");
+  expect(chapter.rangeLabel).toContain("18");
+});
+
+it("handles empty, single and 200-item albums without dropping or moving memories", () => {
+  const birth = "2026-01-01";
+  const rows = Array.from({ length: 200 }, (_, id) => ({
+    id: String(id), occurred_at: new Date(Date.UTC(2026, 0, id + 1)).toISOString(),
+  }));
+  expect(groupMemoryLane([], birth)).toEqual([]);
+  expect(groupMemoryLane([rows[0]], birth)[0].moments).toEqual([rows[0]]);
+  expect(groupMemoryLane(rows, birth).flatMap((chapter) => chapter.moments)).toEqual([...rows].reverse());
+});

@@ -35,7 +35,7 @@ export function NavItem({ href, label, icon, primary }: NavItemProps) {
         </div>
         <span
           className={cn(
-            "mt-1 text-center text-sm font-bold leading-tight",
+            "mt-1 [overflow-wrap:anywhere] text-center text-sm font-bold leading-tight",
             active ? "text-forest-800" : "text-ink-500"
           )}
         >
@@ -63,7 +63,7 @@ export function NavItem({ href, label, icon, primary }: NavItemProps) {
       </div>
       <span
         className={cn(
-          "mt-1 text-center text-sm font-bold leading-tight transition-colors",
+          "mt-1 [overflow-wrap:anywhere] text-center text-sm font-bold leading-tight transition-colors",
           active ? "text-forest-800" : "text-ink-500"
         )}
       >
