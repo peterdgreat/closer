@@ -1,59 +1,45 @@
 "use client";
 
 import { X, ChevronLeft, ChevronRight } from "lucide-react";
-import { useEffect, useCallback, useState } from "react";
+import { useEffect } from "react";
 import { cn } from "@/lib/utils";
 
 interface MediaViewerProps {
-  isOpen: boolean;
+  currentId: string;
+  onSelect: (id: string) => void;
+  suspended: boolean;
   onClose: () => void;
   onUnavailable?: () => void;
   media: { id: string; url: string; kind: "image" | "video" }[];
-  initialIndex?: number;
 }
 
-export function MediaViewer({ isOpen, onClose, onUnavailable, media, initialIndex = 0 }: MediaViewerProps) {
-  const [currentIndex, setCurrentIndex] = useState(initialIndex);
+export function MediaViewer({ currentId, onSelect, suspended, onClose, onUnavailable, media }: MediaViewerProps) {
+  const currentIndex = media.findIndex((item) => item.id === currentId);
+  const current = media[currentIndex];
 
   useEffect(() => {
-    if (!isOpen) return;
-    const previous = document.activeElement;
-    return () => { if (previous instanceof HTMLElement) previous.focus(); };
-  }, [isOpen]);
-
-  useEffect(() => {
-    setCurrentIndex(initialIndex);
-  }, [initialIndex, isOpen]);
-
-  const handleKeyDown = useCallback(
-    (e: KeyboardEvent) => {
-      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement ||
-          e.target instanceof HTMLVideoElement || e.defaultPrevented) return;
-      if (e.key === "Escape") onClose();
-      if (e.key === "ArrowLeft") setCurrentIndex((prev) => Math.max(0, prev - 1));
-      if (e.key === "ArrowRight") setCurrentIndex((prev) => Math.min(media.length - 1, prev + 1));
-    },
-    [onClose, media.length]
-  );
-
-  useEffect(() => {
-    if (isOpen) {
-      document.body.style.overflow = "hidden";
-      window.addEventListener("keydown", handleKeyDown);
-    } else {
-      document.body.style.overflow = "";
-      window.removeEventListener("keydown", handleKeyDown);
+    if (!current || suspended) return;
+    function onKey(event: KeyboardEvent) {
+      if (
+        event.defaultPrevented ||
+        event.altKey ||
+        event.ctrlKey ||
+        event.metaKey ||
+        (event.target instanceof HTMLElement && event.target.closest("input, textarea, video, [contenteditable]"))
+      )
+        return;
+      if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+      event.preventDefault();
+      const next = media[currentIndex + (event.key === "ArrowLeft" ? -1 : 1)];
+      if (next) onSelect(next.id);
     }
-    return () => {
-      document.body.style.overflow = "";
-      window.removeEventListener("keydown", handleKeyDown);
-    };
-  }, [isOpen, handleKeyDown]);
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [current, currentIndex, media, onSelect, suspended]);
 
   useEffect(() => {
-    if (!isOpen) return;
-    const adjacentIndexes = [currentIndex - 1, currentIndex + 1]
-      .filter((index) => index >= 0 && index < media.length);
+    if (!current || suspended) return;
+    const adjacentIndexes = [currentIndex - 1, currentIndex + 1].filter((index) => index >= 0 && index < media.length);
     const images = adjacentIndexes
       .map((index) => media[index])
       .filter((item): item is { id: string; url: string; kind: "image" | "video" } => item?.kind === "image");
@@ -62,49 +48,50 @@ export function MediaViewer({ isOpen, onClose, onUnavailable, media, initialInde
       preload.decoding = "async";
       preload.src = image.url;
     }
-  }, [currentIndex, isOpen, media]);
+  }, [current, currentIndex, media, suspended]);
 
-  if (!isOpen) return null;
-
-  const current = media[currentIndex];
   if (!current) return null;
 
   return (
     <div className="fixed inset-0 z-[100] flex items-center justify-center bg-ink-900/95 backdrop-blur-sm">
+      <span className="sr-only" role="status">
+        {current.kind === "video" ? "Video" : "Photo"} {currentIndex + 1} of {media.length}
+      </span>
       <button
         autoFocus
         onClick={onClose}
-        className="absolute right-4 top-4 z-[140] md:mr-[22rem] rounded-full bg-white/10 p-2 text-white transition-colors hover:bg-white/20 md:right-6 md:top-6"
+        className="absolute right-4 top-[max(12px,env(safe-area-inset-top))] z-[140] md:mr-[var(--panel-width)] rounded-full bg-ink-900/90 p-[12px] text-white transition-colors hover:bg-black md:right-6 md:top-6"
         aria-label="Close viewer"
       >
-        <X className="h-6 w-6" />
+        <X className="h-[24px] w-[24px]" />
       </button>
 
       {media.length > 1 && (
         <>
           <button
-            onClick={() => setCurrentIndex((prev) => Math.max(0, prev - 1))}
+            onClick={() => onSelect(media[currentIndex - 1].id)}
             disabled={currentIndex === 0}
-            className="absolute left-6 z-[110] rounded-full bg-white/10 p-3 text-white transition-colors hover:bg-white/20 disabled:opacity-20"
+            className="absolute left-2 top-[calc(26dvh-22px)] -translate-y-1/2 md:left-6 md:top-1/2 z-[110] rounded-full bg-ink-900/90 p-[12px] text-white transition-colors hover:bg-black disabled:invisible"
             aria-label="Previous"
           >
-            <ChevronLeft className="h-8 w-8" />
+            <ChevronLeft className="h-[28px] w-[28px]" />
           </button>
           <button
-            onClick={() => setCurrentIndex((prev) => Math.min(media.length - 1, prev + 1))}
+            onClick={() => onSelect(media[currentIndex + 1].id)}
             disabled={currentIndex === media.length - 1}
-            className="absolute right-6 z-[110] md:mr-[22rem] rounded-full bg-white/10 p-3 text-white transition-colors hover:bg-white/20 disabled:opacity-20"
+            className="absolute right-2 top-[calc(26dvh-22px)] -translate-y-1/2 md:right-6 md:top-1/2 z-[110] md:mr-[var(--panel-width)] rounded-full bg-ink-900/90 p-[12px] text-white transition-colors hover:bg-black disabled:invisible"
             aria-label="Next"
           >
-            <ChevronRight className="h-8 w-8" />
+            <ChevronRight className="h-[28px] w-[28px]" />
           </button>
         </>
       )}
 
-      <div className="h-full w-full p-4 pb-[48vh] md:p-12 md:pr-[23rem]">
+      <div className="h-full w-full p-4 pb-[calc(48dvh+44px)] md:p-12 md:pr-[calc(var(--panel-width)+1rem)]">
         <div className="flex h-full w-full items-center justify-center">
           {current.kind === "video" ? (
             <video
+              key={current.id}
               src={current.url}
               controls
               autoPlay
@@ -117,6 +104,7 @@ export function MediaViewer({ isOpen, onClose, onUnavailable, media, initialInde
           ) : (
             // eslint-disable-next-line @next/next/no-img-element
             <img
+              key={current.id}
               src={current.url}
               alt={`Family photo ${currentIndex + 1} of ${media.length}`}
               onError={onUnavailable}
@@ -130,22 +118,28 @@ export function MediaViewer({ isOpen, onClose, onUnavailable, media, initialInde
       </div>
 
       {media.length > 1 && (
-        <div className="absolute bottom-[48vh] left-0 right-0 flex flex-wrap justify-center md:bottom-2 md:right-[22rem]">
-          {media.map((_, i) => (
+        <div className="absolute bottom-[48dvh] left-0 right-0 flex [justify-content:safe_center] overflow-x-auto bg-ink-900 md:bottom-2 md:right-[var(--panel-width)]">
+          {media.map((item, i) => (
             <button
-              key={i}
-              onClick={() => setCurrentIndex(i)}
+              key={item.id}
+              onClick={() => onSelect(item.id)}
               className={cn(
-                "h-11 w-11 rounded-full border-[17px] border-transparent bg-clip-padding transition-all",
-                i === currentIndex ? "bg-white" : "bg-white/40"
+                "grid h-[44px] w-[44px] shrink-0 place-items-center rounded-full",
+                i === currentIndex ? "text-white" : "text-white/75 hover:text-white",
               )}
               aria-current={i === currentIndex}
               aria-label={`Go to media ${i + 1}`}
-            />
+            >
+              <span
+                className={cn(
+                  "rounded-full border-2 border-current",
+                  i === currentIndex ? "h-3 w-3 bg-current" : "h-2.5 w-2.5",
+                )}
+              />
+            </button>
           ))}
         </div>
       )}
     </div>
   );
 }
-

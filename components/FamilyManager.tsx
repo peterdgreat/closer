@@ -114,7 +114,7 @@ export function FamilyManager({
       <div className="flex items-center gap-4">
         <Link
           href="/home"
-          className="flex h-10 w-10 items-center justify-center rounded-xl bg-white text-ink-700 shadow-sm ring-1 ring-cream-200 transition-transform active:scale-95"
+          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-white text-ink-700 shadow-sm ring-1 ring-cream-200 transition-transform motion-safe:active:scale-95"
         >
           <ChevronLeft className="h-5 w-5" />
         </Link>

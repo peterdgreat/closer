@@ -11,7 +11,7 @@ export default async function LandingPage() {
 
   return (
     <main className="mx-auto flex min-h-dvh max-w-lg flex-col justify-center px-6 py-12">
-      <p className="text-sm font-semibold uppercase tracking-wide text-forest-700">Closer</p>
+      <p className="text-sm font-semibold uppercase tracking-wide text-forest-800">Closer</p>
       <h1 className="mt-3 text-4xl font-extrabold leading-tight text-ink-900">
         Share baby moments once. Keep family close.
       </h1>

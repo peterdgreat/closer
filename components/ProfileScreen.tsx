@@ -165,7 +165,7 @@ export function ProfileScreen({
       <div className="flex items-center gap-4">
         <Link
           href="/home"
-          className="flex h-10 w-10 items-center justify-center rounded-xl bg-white text-ink-700 shadow-sm ring-1 ring-cream-200 transition-transform active:scale-95"
+          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-white text-ink-700 shadow-sm ring-1 ring-cream-200 transition-transform motion-safe:active:scale-95"
           aria-label="Back to timeline"
         >
           <ChevronLeft className="h-5 w-5" />
@@ -184,7 +184,7 @@ export function ProfileScreen({
             />
             <label 
               htmlFor="profile-avatar" 
-              className="absolute -bottom-1 -right-1 flex h-10 w-10 cursor-pointer items-center justify-center rounded-full bg-forest-700 text-white shadow-premium ring-2 ring-white transition-transform hover:scale-105 active:scale-95"
+              className="absolute -bottom-1 -right-1 flex h-11 w-11 cursor-pointer items-center justify-center rounded-full bg-forest-700 text-white shadow-premium ring-2 ring-white transition-transform motion-safe:hover:scale-105 motion-safe:active:scale-95"
             >
               <Camera className="h-5 w-5" />
               <input
@@ -242,9 +242,9 @@ export function ProfileScreen({
 
           <div className="space-y-2">
             <p className="label">Email</p>
-            <div className="field flex items-center justify-between bg-cream-50/50 text-ink-700 opacity-80">
+            <div className="field flex flex-wrap items-center justify-between gap-2 [overflow-wrap:anywhere] bg-cream-50 text-ink-700">
               <span>{initialProfile.email ?? "Not set"}</span>
-              <span className="text-[10px] font-black uppercase tracking-wider text-ink-500">Managed by Auth</span>
+              <span className="text-sm font-bold text-ink-500">Managed by Auth</span>
             </div>
           </div>
 

@@ -49,7 +49,7 @@ export function HomeClient({ family }: { family: CurrentFamily }) {
         currentUserId={family.userId}
         onMomentChanged={() => router.refresh()}
         featuredAside={
-          <div className="flex min-w-0 items-start justify-between gap-4 border-b border-cream-200/80 pb-6">
+          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-3 pb-4">
             <div className="relative shrink-0">
               {family.isParent ? (
                 <button
@@ -63,7 +63,7 @@ export function HomeClient({ family }: { family: CurrentFamily }) {
                     src={avatarUrl}
                     name={childState.name}
                     size="lg"
-                    className="ring-4 ring-forest-700/10 transition-transform group-hover/avatar:scale-105"
+                    className="ring-4 ring-forest-700/10 transition-transform motion-safe:group-hover/avatar:scale-105"
                   />
                   <span className="absolute -bottom-1 -right-1 flex h-6 w-6 items-center justify-center rounded-full bg-forest-700 text-white shadow-sm">
                     <Settings className="h-3.5 w-3.5" />
@@ -79,14 +79,13 @@ export function HomeClient({ family }: { family: CurrentFamily }) {
               )}
             </div>
             <div className="min-w-0 flex-1">
-              <p className="text-[10px] font-black uppercase tracking-[0.24em] text-forest-700">Memory Lane</p>
-              <h1 className="mt-1 truncate font-serif text-3xl font-bold leading-tight text-ink-900">
+              <h1 className="[overflow-wrap:anywhere] font-serif text-3xl font-bold leading-tight text-ink-900">
                 {childState.name}
               </h1>
               <p className="mt-1 text-base font-bold text-ink-700">
                 {formatChildAge(childState.date_of_birth)}
               </p>
-              <p className="mt-1 text-xs font-bold text-ink-500">
+              <p className="mt-1 text-sm font-bold text-ink-500">
                 Born {formatBirthDate(childState.date_of_birth)}
               </p>
             </div>

@@ -23,17 +23,9 @@ export function DeleteMomentDialog({
     if (open) {
       setPending(false);
       setError(null);
-      setTimeout(() => cancelRef.current?.focus(), 50);
+      cancelRef.current?.focus({ preventScroll: true });
     }
   }, [open]);
-
-  useEffect(() => {
-    function onKey(e: KeyboardEvent) {
-      if (e.key === "Escape" && open) onClose();
-    }
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [open, onClose]);
 
   if (!open) return null;
 

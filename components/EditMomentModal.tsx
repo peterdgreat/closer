@@ -72,12 +72,8 @@ export function EditMomentModal({
   const photoAccept = IMAGE_MIME_TYPES.join(",");
 
   useEffect(() => {
-    function onKey(e: KeyboardEvent) {
-      if (e.key === "Escape" && open) onClose();
-    }
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [open, onClose]);
+    if (open) cancelRef.current?.focus({ preventScroll: true });
+  }, [open]);
 
   const remainingImages = useMemo(() => {
     const existing = media.filter(
@@ -274,7 +270,7 @@ export function EditMomentModal({
             ref={cancelRef}
             onClick={onClose}
             disabled={pending}
-            className="flex h-10 w-10 items-center justify-center rounded-xl bg-white text-ink-700 shadow-sm ring-1 ring-cream-200 transition-transform active:scale-95"
+            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-white text-ink-700 shadow-sm ring-1 ring-cream-200 transition-transform motion-safe:active:scale-95"
           >
             <X className="h-5 w-5" />
           </button>
@@ -325,15 +321,15 @@ export function EditMomentModal({
           <section className="space-y-4">
             <label className="label">Manage photos & video</label>
             <div className="grid grid-cols-3 gap-3">
-              {media.map((item) => {
+              {media.map((item, index) => {
                 const removed = removedMediaIds.has(item.id);
                 return (
                   <div
                     key={item.id}
                     className={cn(
-                      "relative aspect-square overflow-hidden rounded-2xl ring-1 transition-all",
+                      "relative min-h-28 pt-12 overflow-hidden rounded-2xl ring-1 transition-all",
                       removed 
-                        ? "bg-clay-50 ring-clay-200 opacity-40 scale-95" 
+                        ? "bg-clay-50 ring-clay-200"
                         : "bg-white ring-cream-200 shadow-sm"
                     )}
                   >
@@ -343,12 +339,13 @@ export function EditMomentModal({
                       ) : (
                         <Camera className={cn("h-6 w-6 mb-1", removed ? "text-clay-600" : "text-forest-700")} />
                       )}
-                      <span className={cn("text-[8px] font-black uppercase tracking-widest truncate w-full px-1", removed ? "text-clay-700" : "text-ink-500")}>
+                      <span className={cn("text-sm font-bold truncate w-full px-1", removed ? "text-clay-700" : "text-ink-500")}>
                         {item.object_key.split("/").pop()}
                       </span>
                     </div>
                     <button
                       type="button"
+                      aria-label={`${removed ? "Restore" : "Remove"} ${item.kind === "video" ? "video" : "photo"} ${index + 1}`}
                       onClick={() => {
                         setRemovedMediaIds((current) => {
                           const next = new Set(current);
@@ -358,13 +355,13 @@ export function EditMomentModal({
                         });
                       }}
                       className={cn(
-                        "absolute right-1 top-1 flex h-6 w-6 items-center justify-center rounded-full shadow-sm transition-colors",
+                        "absolute right-1 top-1 flex h-11 w-11 items-center justify-center rounded-full shadow-sm transition-colors",
                         removed 
                           ? "bg-forest-700 text-white" 
                           : "bg-clay-600 text-white"
                       )}
                     >
-                      {removed ? <Plus className="h-3 w-3" /> : <Trash2 className="h-3 w-3" />}
+                      {removed ? <Plus className="h-5 w-5" /> : <Trash2 className="h-5 w-5" />}
                     </button>
                   </div>
                 );
@@ -373,7 +370,7 @@ export function EditMomentModal({
               {remainingImages > 0 && (
                 <label className="flex aspect-square cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed border-cream-300 bg-white text-ink-500 transition-colors hover:border-forest-600 hover:text-forest-700">
                   <Camera className="mb-2 h-5 w-5" />
-                  <span className="text-[10px] font-black uppercase tracking-wider">Add</span>
+                  <span className="text-sm font-bold">Add</span>
                   <input
                     type="file"
                     accept={photoAccept}

@@ -11,15 +11,15 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const family = await getCurrentFamily();
 
   return (
-    <div className="mx-auto min-h-dvh max-w-lg bg-cream-50 pb-24 shadow-2xl shadow-ink-900/5 ring-1 ring-ink-900/5">
+    <div className="mx-auto min-h-dvh max-w-lg bg-cream-50 pb-32 shadow-2xl shadow-ink-900/5 ring-1 ring-ink-900/5">
       <header className="border-b border-cream-200 bg-cream-50/80 px-5 py-4 backdrop-blur-md">
         <div className="flex items-center justify-between gap-3">
-          <Link href="/home" className="group flex items-center gap-2">
-            <Logo showWordmark className="transition-transform group-active:scale-95" />
+          <Link href="/home" className="group flex min-h-tap items-center gap-2">
+            <Logo showWordmark className="transition-transform motion-safe:group-active:scale-95" />
           </Link>
           
-          <div className="flex items-center gap-2">
-            {family && <Link className="max-w-40 break-words text-sm font-bold text-forest-800 underline" href="/family">
+          <div className="flex min-w-0 items-center gap-2">
+            {family && <Link className="inline-flex min-h-tap min-w-0 max-w-40 items-center [overflow-wrap:anywhere] text-sm font-bold text-forest-800 underline" href="/family">
               {family.familyName} · {family.child?.name ?? "Family"}
             </Link>}
           </div>
